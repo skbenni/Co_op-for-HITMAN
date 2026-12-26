@@ -38,7 +38,8 @@ namespace coop {
 // 46: name-based conversations and shared NPC authority with local dragging,
 //     release poses and support for the extended drag contact format.
 // 47: host grants Talk To activations and publishes mission controller state.
-constexpr uint32_t kProtocolVersion = 47;
+// 48: a loaded save is told apart from a restart.
+constexpr uint32_t kProtocolVersion = 48;
 constexpr size_t kReconnectKeyLength = 32;
 
 constexpr uint16_t kDefaultPort = 47047;
@@ -510,12 +511,17 @@ struct MsgPause {
     bool Read(ByteReader& r) { return r.U8(paused) && paused <= 1; }
 };
 
-// The sender restarted this mission (the scene); the receiver restarts it too. Reliable.
+// The sender restarted this mission (the scene); the receiver restarts it too. With savedGame the
+// sender loaded a save of it instead, and the receiver plays on. Reliable.
 struct MsgRestart {
     std::string scene;
+    uint8_t savedGame = 0;
 
-    void Write(ByteWriter& w) const { w.Str(scene); }
-    bool Read(ByteReader& r) { return r.Str(scene, 256); }
+    void Write(ByteWriter& w) const {
+        w.Str(scene);
+        w.U8(savedGame);
+    }
+    bool Read(ByteReader& r) { return r.Str(scene, 256) && r.U8(savedGame) && savedGame <= 1; }
 };
 
 // A line of chat (or a quick message) from the sender's player. Reliable.

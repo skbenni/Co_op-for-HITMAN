@@ -1810,17 +1810,29 @@ void HitmanCoop::OnFrameUpdate(const SGameUpdateEvent& p_UpdateEvent) {
 
     UpdateLoadStage(s_Now);
 
-    // Back in the mission that was cleared, without it being loaded again: rebuilt in place, a
-    // restart (if the clear before it didn't already say so).
-    if (s_JustEntered && !m_ClearedMission.empty()) {
-        if (m_ClearedMission == m_World.CurrentScene().scene)
-            OnMissionRestarted(m_ClearedMission);
+    // Back in the mission that was cleared: a restart, or a save of it loaded (if the event before
+    // the clear didn't already say so; there is none once the mission has failed). Which one shows
+    // once the game is past the state in which it reads a save, so the session waits for that.
+    m_JoinPending |= s_JustEntered;
+    const int s_Level = m_LevelState;
+    const bool s_Enter = m_JoinPending && (m_ClearedMission.empty() || m_SaveSeen ||
+        (s_Level >= static_cast<int>(ZLevelManager::EGameState::EGS_Activating) && s_Level <= static_cast<int>(ZLevelManager::EGameState::EGS_Playing)));
+
+    if (s_Enter) {
+        m_JoinPending = false;
+
+        if (!m_ClearedMission.empty() && m_ClearedMission == m_World.CurrentScene().scene) {
+            if (m_SaveSeen)
+                OnSaveLoaded(m_ClearedMission);
+            else
+                OnMissionRestarted(m_ClearedMission);
+        }
 
         m_ClearedMission.clear();
     }
 
     if (m_Session) {
-        if (s_JustEntered)
+        if (s_Enter)
             m_Session->OnLocalSceneLoaded();
 
         auto& s_Policy = m_Session->Config().npcPolicy;
@@ -1880,7 +1892,7 @@ void HitmanCoop::OnFrameUpdate(const SGameUpdateEvent& p_UpdateEvent) {
             WatchRelay(s_Now);
         }
 
-        if (s_JustEntered)
+        if (s_Enter)
             m_BusyTold = false; // the session told the partner already
     }
 
@@ -2602,13 +2614,13 @@ DEFINE_PLUGIN_DETOUR(HitmanCoop, bool, OnLoadScene, ZEntitySceneContext* th, SSc
         }
     }
 
-    // The mission just cleared, loaded again: a restart that reloads everything (or a save of it
-    // loaded). Restart Mission itself clears the scene and rebuilds it without loading (below).
+    // The mission just cleared, loaded again: a restart that reloads everything, or a save of it
+    // (OnFrameUpdate tells which). Restart Mission itself clears the scene and rebuilds it without
+    // loading.
     const bool s_Restart = !m_ClearedMission.empty() && m_ClearedMission == s_Scene.scene;
-    m_ClearedMission.clear();
 
-    if (s_Restart)
-        OnMissionRestarted(s_Scene.scene);
+    if (!s_Restart)
+        m_ClearedMission.clear();
 
     // The load may stall our game for a while: the partner waits instead of timing us out.
     if (m_Session) {
@@ -2628,6 +2640,14 @@ DEFINE_PLUGIN_DETOUR(HitmanCoop, bool, OnLoadScene, ZEntitySceneContext* th, SSc
     ActorLifecycle::Mark("loading " + s_Scene.scene + (s_Restart ? " (restart)" : ""), true);
     m_World.OnSceneLoading(s_Scene);
     return HookResult<bool>(HookAction::Continue());
+}
+
+// Only our game goes back: restarting the partner's took their outfit, items and progress.
+void HitmanCoop::OnSaveLoaded(const std::string& p_Scene) {
+    if (m_Session) {
+        m_Session->OnLocalSaveLoaded(p_Scene);
+        CoopLog::Info("sync", "we loaded a save: the partner plays on");
+    }
 }
 
 void HitmanCoop::OnMissionRestarted(const std::string& p_Scene) {
@@ -2743,6 +2763,8 @@ DEFINE_PLUGIN_DETOUR(HitmanCoop, void, OnClearScene, ZEntitySceneContext* th, bo
     // A restart already told (by its ContractFailed event) is not looked for again.
     const bool s_InMission = m_World.IsInScene() && SdkWorld::IsMissionScene(m_World.CurrentScene().scene) && !m_RestartTold;
     m_RestartTold = false;
+    m_JoinPending = false;
+    m_SaveSeen = false;
     // Either way the partner is told only once we are back in this same mission (OnFrameUpdate
     // for one rebuilt in place, OnLoadScene for one loaded again). Leaving for the menus clears a
     // mission just like a restart does, and telling it here restarted a guest's mission, and took
@@ -2920,7 +2942,10 @@ DEFINE_PLUGIN_DETOUR(
         const bool s_Mirror = (s_Name == "Kill" || s_Name == "Pacify") && m_World.IsPartnerKillEvent(s_Json, true);
         const bool s_HiddenChallenge = s_Name == "ChallengeCompleted" && s_Json.find("hideinhud") != std::string::npos;
 
-        if (!s_Mirror && !s_HiddenChallenge && !(s_Name == "ContractFailed" && s_Json.find("OnRestartLevel") != std::string::npos))
+        const bool s_RestartEvent = s_Name == "ContractFailed" && s_Json.find("OnRestartLevel") != std::string::npos;
+        const bool s_LoadEvent = s_Name == "ContractFailed" && s_Json.find("OnLoadGame") != std::string::npos;
+
+        if (!s_Mirror && !s_HiddenChallenge && !s_RestartEvent && !s_LoadEvent)
             m_Tally.Add(s_Name, s_Json);
 
         if (s_Connected && m_Session->Synced() && !s_Mirror) {
@@ -2935,13 +2960,18 @@ DEFINE_PLUGIN_DETOUR(
             ShowDebrief();
 
         // Restart Mission ends the contract this way first, before the scene is cleared: the
-        // moment to restart the partner's too. Not passed on as a failed mission.
-        if (s_Name == "ContractFailed" && s_Json.find("OnRestartLevel") != std::string::npos) {
-            m_Test.Trace("event: ContractFailed (Restart Mission)");
+        // moment to restart the partner's too. Loading a save does the same, and the partner plays
+        // on. Not passed on as a failed mission.
+        if (s_RestartEvent || s_LoadEvent) {
+            m_Test.Trace(s_LoadEvent ? "event: ContractFailed (a save loaded)" : "event: ContractFailed (Restart Mission)");
 
             if (m_World.IsInScene() && SdkWorld::IsMissionScene(m_World.CurrentScene().scene)) {
                 m_RestartTold = true;
-                OnMissionRestarted(m_World.CurrentScene().scene);
+
+                if (s_LoadEvent)
+                    OnSaveLoaded(m_World.CurrentScene().scene);
+                else
+                    OnMissionRestarted(m_World.CurrentScene().scene);
             }
 
             return HookResult<void>(HookAction::Continue());
@@ -2971,6 +3001,9 @@ DEFINE_PLUGIN_DETOUR(
 
 DEFINE_PLUGIN_DETOUR(HitmanCoop, void, OnSetGameState, ZLevelManager* th, ZLevelManager::EGameState p_State) {
     // May run on a loading thread: only noted here, acted on in the next frame.
+    if (p_State == ZLevelManager::EGameState::EGS_LoadSaveGame)
+        m_SaveSeen = true;
+
     m_LevelState = static_cast<int>(p_State);
     return HookResult<void>(HookAction::Continue());
 }

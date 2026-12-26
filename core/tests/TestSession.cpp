@@ -1462,6 +1462,56 @@ TEST(Session_RestartReachesThePartnerInTheSameMission) {
     CHECK(d.clientWorld.restarts == 0);
 }
 
+// Loading a save restarted the partner's mission: their outfit, items and progress were gone. They
+// play on, and what happened in their game is told to the one who went back.
+TEST(Session_ALoadedSaveLeavesThePartnerTheirProgress) {
+    for (const bool s_HostLoads : { true, false }) {
+        Duo d(s_HostLoads ? 37 : 38);
+        d.HostLoads(c_Miami, 5);
+        d.ClientLoads(c_Miami, 5, 0.f);
+        d.Start();
+        REQUIRE(d.StepUntilSynced(2.0));
+        auto& s_Loader = s_HostLoads ? d.host : d.client;
+        auto& s_LoaderWorld = s_HostLoads ? d.hostWorld : d.clientWorld;
+        auto& s_StayerWorld = s_HostLoads ? d.clientWorld : d.hostWorld;
+
+        s_StayerWorld.KillNpc(0x1001);
+        s_StayerWorld.KnockOutNpc(0x1002);
+        d.Step(1.0);
+        s_StayerWorld.worldSnapshot.events = { { "Coop_QuestItem", "key" } };
+        s_LoaderWorld.worldSnapshot.events = { { "Coop_Story", "old" } };
+
+        // As the game does it: the event first, then the scene is cleared and comes back as saved.
+        s_Loader.OnLocalSaveLoaded(c_Miami.scene);
+        s_Loader.OnLocalSceneUnloaded();
+        d.Step(0.5);
+        CHECK(!d.host.Synced());
+
+        if (s_HostLoads)
+            d.HostLoads(c_Miami, 5);
+        else
+            d.ClientLoads(c_Miami, 5, 0.f);
+
+        CHECK(s_LoaderWorld.npcs[0x1001].Alive());
+        CHECK(d.StepUntilSynced(3.0));
+        d.Step(2.0);
+        CHECK(s_StayerWorld.restarts == 0);
+        CHECK(s_LoaderWorld.restarts == 0);
+        CHECK(HasNote(s_StayerWorld, "You keep your progress"));
+        CHECK(!s_LoaderWorld.npcs[0x1001].Alive());
+        CHECK((s_LoaderWorld.npcs[0x1002].flags & NpcFlag_Pacified) != 0);
+        CHECK(s_StayerWorld.npcs[0x1003].Alive());
+        CHECK(s_LoaderWorld.npcs[0x1003].Alive());
+        CHECK(s_LoaderWorld.restoredEvents == std::vector<std::string> { "Coop_QuestItem:key" });
+        CHECK(s_StayerWorld.restoredEvents.empty());
+
+        // A real restart afterwards still takes both back.
+        s_Loader.OnLocalRestart(c_Miami.scene);
+        d.Step(0.5);
+        CHECK(s_StayerWorld.restarts == 1);
+    }
+}
+
 TEST(Session_NpcPosesReachTheOtherGame) {
     Duo d(34);
     d.HostLoads(c_Miami, 5);

@@ -1038,7 +1038,7 @@ def scenario_netsim(r, ctx):
     procs = [relay]
     try:
         time.sleep(1.5)
-        host = subprocess.Popen([nettest, "host", "--relay", "127.0.0.1:47199", "--seconds", "300"], stdout=host_out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        host = subprocess.Popen([nettest, "host", "47057", "--relay", "127.0.0.1:47199", "--seconds", "300"], stdout=host_out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         procs.append(host)
 
         def host_lines():

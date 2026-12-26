@@ -8,14 +8,15 @@ HITMAN World of Assassination zu zweit spielen, mit Schwerpunkt auf Story-Missio
 > nicht dort. Wer die offizielle Mod möchte, bekommt sie im verlinkten Projekt.
 > Ein Fanprojekt, nicht von IO Interactive.
 
-**[Download 0.15.0-story3](../../releases/tag/v0.15.0-story3)** für Windows, Steam oder Epic, Spielversion 3.300.1.
+**[Download 0.15.0-story4](../../releases/tag/v0.15.0-story4)** für Windows, Steam oder Epic, Spielversion 3.300.1.
 Beide Spieler brauchen genau dieselbe Version.
 
 ## Teststand
 
-Start und Koop-Fenster liefen im echten Spiel mit der Vorversion story2; story3 ändert danach nur
-Namen und Texte. Kern-, Plugin- und Netzwerktests bestehen. **Eine ganze Mission zu zweit ist noch
-nicht getestet.** Sichert eure Spielstände.
+story3 lief im echten Spiel zu zweit in Paris. Dabei fiel auf: Lud einer einen Spielstand, wurde die
+Mission des anderen neu gestartet, und Kleidung und Fortschritt waren weg. story4 behebt das. Kern-,
+Plugin- und Netzwerktests bestehen, **im echten Spiel ist diese Korrektur noch nicht getestet.**
+Sichert eure Spielstände.
 
 ## Installieren
 
@@ -37,6 +38,9 @@ Grundlage: [Fork von Aaron3219](https://github.com/Aaron3219/hitman-coop), Commi
 - Entfernen von Gegenständen und Markierungen an Wänden auf 3.300.1, aus der Beta 0.16.0 des Originals.
 - Ein Neustart für den Partner wartet, bis das sicher ist, aus dem
   [Fork von axrzw](https://github.com/axrzw/hitman-coop) (`c95d827`).
+- Lädt einer einen Spielstand, spielt der andere mit seinem Fortschritt weiter. Wer geladen hat, bekommt
+  danach mitgeteilt, wer beim anderen tot oder bewusstlos ist und welche Missionsobjekte da sind.
+  „Mission neu starten" startet weiterhin beide neu.
 - Auto-Update auf das Original ist aus. Name und Hinweise geändert.
 
 ## Bauen

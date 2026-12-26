@@ -325,6 +325,8 @@ public:
     void SetLocalPlayerState(const MsgPlayerState& p_State) { m_LocalState = p_State; }
     // Our player restarted p_Scene (not one restarted for the partner): theirs restarts too.
     void OnLocalRestart(const std::string& p_Scene);
+    // Our player loaded a save of p_Scene: the partner plays on, and tells us their world once we are back.
+    void OnLocalSaveLoaded(const std::string& p_Scene);
 
     // Our game has a reason to run an NPC itself: our 47 hit it (a shot, a thrown item, a blow),
     // or it started looking into something only our game knows of (a coin our 47 threw). If the
@@ -521,6 +523,7 @@ private:
     void SendClientScene();
     void OnSyncChanged(bool p_Synced);
     void SendWorldSnapshot();
+    void SendNpcsDown();
 
     void DropPeer(const std::string& p_Reason);
     void Fail(const std::string& p_Reason);
@@ -633,6 +636,9 @@ private:
     double m_NextSkeletonCheck = 0.0;
     std::vector<int16_t> m_SkeletonScratch;
     size_t m_WorldStateEvents = 0;
+    bool m_LoadedSave = false; // we loaded a save: the partner's world, played on, is taken over
+    bool m_TellWorld = false;  // the partner loaded a save: told our world when they are back
+    bool m_KeepsWorld = false; // ... and in this sync ours is the one that counts
 
     // NPCs
     uint32_t m_NpcTick = 0;

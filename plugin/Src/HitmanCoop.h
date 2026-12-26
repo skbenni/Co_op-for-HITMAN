@@ -111,7 +111,10 @@ private:
     DECLARE_PLUGIN_DETOUR(HitmanCoop, bool, OnSignalInputPin, ZEntityRef p_Entity, uint32_t p_PinId, const ZObjectRef& p_Data);
     // Our mission restarted (or a save of it loaded): the partner's restarts too.
     void OnMissionRestarted(const std::string& p_Scene);
+    void OnSaveLoaded(const std::string& p_Scene);
     std::string m_ClearedMission; // the mission a full clear left, until the next scene
+    bool m_JoinPending = false;   // back in a scene, the partner not told yet
+    std::atomic<bool> m_SaveSeen { false }; // the game read a save since the last clear
     bool m_RestartTold = false;   // this restart was seen by its event, before the clear
     DECLARE_PLUGIN_DETOUR(HitmanCoop, bool, OnActorHit, IBaseCharacter* th, const SHitInfo& p_HitInfo);
     DECLARE_PLUGIN_DETOUR(HitmanCoop, bool, OnFireProjectiles, ZHM5ItemWeapon* th, bool p_MayStartSound);

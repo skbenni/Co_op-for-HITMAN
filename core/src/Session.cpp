@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <limits>
 #include <string_view>
+#include <utility>
 
 #include <Windows.h>
 #include <bcrypt.h>
@@ -133,6 +134,8 @@ void Session::Join(std::unique_ptr<IDatagramSocket> p_Socket, const Endpoint& p_
     m_State = SessionState::Connecting;
     m_Message = "Connecting to " + p_Host.ToString() + "...";
     m_ConnectStart = p_Now;
+    m_TellWorld = false;
+    m_LoadedSave = false;
     m_LostConnection = false;
     m_PeerStateAt = -1.0;
     m_PeerBusyUntil = 0.0;
@@ -212,6 +215,8 @@ void Session::Fail(const std::string& p_Reason) {
 void Session::DropPeer(const std::string& p_Reason) {
     Log(LogLevel::Info, "net", "partner gone: %s%s", p_Reason.c_str(), LinkSummary().c_str());
     ResetSceneState();
+    m_TellWorld = false;
+    m_LoadedSave = false;
     m_PeerScene = {};
 
     // A delayed Hello from a connection we already accepted cannot start another session.
@@ -289,6 +294,7 @@ void Session::OnLocalSceneLoaded() {
 
 void Session::OnLocalSceneUnloaded() {
     ResetSceneState();
+    m_TellWorld = false;
     m_LocalInScene = false;
 
     if (m_Role == SessionRole::Host) {
@@ -955,6 +961,14 @@ void Session::HandleMessage(const Message& p_Msg, double p_Now) {
 
             // Only into the same mission: the partner restarting something else changes nothing here.
             if (Decode(p_Msg.payload, s_Restart) && m_World.IsInScene() && m_World.CurrentScene().scene == s_Restart.scene) {
+                m_TellWorld = s_Restart.savedGame != 0;
+
+                if (m_TellWorld) {
+                    Log(LogLevel::Info, "sync", "the partner loaded a save: we play on");
+                    m_World.Notify(m_PeerName + " loaded a save. You keep your progress and play on.");
+                    break;
+                }
+
                 m_World.Notify(m_PeerName + " restarted the mission.");
                 m_World.RestartMission();
             }
@@ -1199,7 +1213,7 @@ void Session::HandleMessage(const Message& p_Msg, double p_Now) {
         case MsgType::WorldStateEvent: {
             MsgMissionEvent s_Event;
 
-            if (m_Role == SessionRole::Client && IsSynced() && m_WorldStateEvents < 2048 &&
+            if ((m_Role == SessionRole::Client ? !m_KeepsWorld : m_LoadedSave) && IsSynced() && m_WorldStateEvents < 2048 &&
                 Decode(p_Msg.payload, s_Event) && s_Event.epoch == m_Epoch) {
                 ++m_WorldStateEvents;
                 m_World.OnPeerWorldState(s_Event.name, s_Event.json);
@@ -1349,8 +1363,13 @@ void Session::OnSyncChanged(bool p_Synced) {
         m_World.BeginWorldSync(m_Role == SessionRole::Host);
         UpdateOutfit();
 
-        if (m_Role == SessionRole::Host)
+        m_KeepsWorld = std::exchange(m_TellWorld, false);
+
+        if (m_Role == SessionRole::Host || m_KeepsWorld)
             SendWorldSnapshot();
+
+        if (m_KeepsWorld)
+            SendNpcsDown();
 
         Log(LogLevel::Info, "sync", "together in the mission (epoch %u, %s)", m_Epoch, m_World.CurrentScene().scene.c_str());
         m_World.Notify("Co-op active: " + m_PeerName + " is in the mission with you.");
@@ -2157,6 +2176,37 @@ void Session::ReportNpcKnockout(const NpcState& p_Npc, uint32_t p_TimeMs) {
         m_Conn->SendReliable(MsgType::NpcKnockedOut, Encode(MakeNpcOutcome(p_Npc, p_TimeMs)));
 }
 
+// The partner went back to a save: whoever went down since is up again in their game.
+void Session::SendNpcsDown() {
+    const auto s_Time = static_cast<uint32_t>(static_cast<uint64_t>(m_TickNow * 1000.0));
+    size_t s_Told = 0;
+
+    for (const auto& s_Npc : Npcs()) {
+        const MsgNpcDied s_Outcome { m_Epoch, s_Npc.id, s_Time, s_Npc.xf };
+
+        if (!s_Npc.Alive()) {
+            if (m_Role == SessionRole::Host)
+                m_HostNpcAlive[s_Npc.id] = false;
+            else {
+                m_ClientNpcAlive[s_Npc.id] = false;
+                m_KillRequested.insert(s_Npc.id);
+            }
+
+            m_Conn->SendReliable(m_Role == SessionRole::Host ? MsgType::NpcDied : MsgType::NpcKillRequest, Encode(s_Outcome));
+        }
+        else if (KnockedOut(s_Npc)) {
+            m_KnownDown.insert(s_Npc.id);
+            m_Conn->SendReliable(MsgType::NpcKnockedOut, Encode(s_Outcome));
+        }
+        else
+            continue;
+
+        ++s_Told;
+    }
+
+    Log(LogLevel::Info, "sync", "the partner is back from a save: told them our world, %zu NPCs down", s_Told);
+}
+
 void Session::UpdateLink(double p_Now) {
     if (!m_Conn || p_Now < m_NextLinkCheck)
         return;
@@ -2201,7 +2251,16 @@ void Session::UpdateLink(double p_Now) {
     }
 }
 
+void Session::OnLocalSaveLoaded(const std::string& p_Scene) {
+    m_LoadedSave = true;
+
+    if (m_Conn && m_State == SessionState::Connected)
+        m_Conn->SendReliable(MsgType::Restart, Encode(MsgRestart { p_Scene, 1 }));
+}
+
 void Session::OnLocalRestart(const std::string& p_Scene) {
+    m_LoadedSave = false;
+
     if (m_Conn && m_State == SessionState::Connected)
         m_Conn->SendReliable(MsgType::Restart, Encode(MsgRestart { p_Scene }));
 }
