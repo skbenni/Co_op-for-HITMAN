@@ -154,6 +154,29 @@ TEST(MenuFonts_AccountForLegacyGlobalAndPerFontScales) {
     DrawSession({}, true);
 }
 
+TEST(MenuText_WrapsBetweenWords) {
+    ImGui::CreateContext();
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = { 1920, 1080 };
+    io.Fonts->AddFontDefault();
+    io.Fonts->Build();
+    ImGui::NewFrame();
+    ImFont* font = ImGui::GetFont();
+    const std::string text = "They play in your mission, and your saves count.\n\nFor both.";
+    // At every width that has room for the longest word, joining the lines gives the text back.
+    for (float width = 70.f; width < 420.f; width += 7.f) {
+        std::string joined;
+        for (const auto& line : Kit::WrapWords(font, 13.f, text, width)) {
+            CHECK(font->CalcTextSizeA(13.f, FLT_MAX, 0.f, line.c_str()).x <= width);
+            joined += line + " ";
+        }
+        CHECK(joined == "They play in your mission, and your saves count.  For both. ");
+    }
+    ImGui::Render();
+    ImGui::DestroyContext();
+}
+
 TEST(MenuSettings_LabelsFitAtMaximumTextSize) {
     ImGui::CreateContext();
     auto& io = ImGui::GetIO();

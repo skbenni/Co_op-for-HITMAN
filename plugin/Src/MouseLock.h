@@ -1,4 +1,4 @@
-// HITMAN Co-op by Jordan Rodrigues, changed version "Story-Koop". GPL-3.0 with additional terms, see LICENSE.
+// HITMAN Co-op by Jordan Rodrigues, changed version "HM Co-op". GPL-3.0 with additional terms, see LICENSE.
 #pragma once
 
 // The game keeps the mouse inside its window, every frame and whichever window is in front: with

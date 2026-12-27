@@ -544,7 +544,7 @@ void Session::Tick(double p_Now, float p_Dt) {
     if (m_Role == SessionRole::Client && m_State == SessionState::Connecting &&
         p_Now - m_ConnectStart > m_Config.connectTimeout) {
         if (m_Conn && m_Conn->Remote().IsSteam())
-            Fail("No answer from your friend through Steam. Check that their game is still hosting, and that they have this Story-Koop version too.");
+            Fail("No answer from your friend through Steam. Check that their game is still hosting, and that they have this HM Co-op version too.");
         else if (m_Conn && m_Conn->Remote().IsRelay())
             Fail("No answer from the host through the co-op server. Check the join code, and that the host's game is still hosting.");
         else

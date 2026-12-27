@@ -420,7 +420,8 @@ def to_freeform(g, r):
     if "servers: offline" in (last_line(g.log(), r"connection to IOI's servers:") or ""):
         # Offline (3.300.1): one tab fewer, and Destinations opens on Dubai; ICA Facility is 16 to the left (it wraps).
         g.press("KBMButtonR1", 3)
-        for _ in range(16):
+        # With custom missions installed (their own destinations) it opens on ICA Facility: COOP_LEFT_TO_ICA=0.
+        for _ in range(int(os.environ.get("COOP_LEFT_TO_ICA", 16))):
             g.press("KBMButtonLeft")
     else:
         g.press("KBMButtonR1"); g.press("KBMButtonR1", 3)  # Destinations: ICA Facility first

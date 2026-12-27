@@ -1,20 +1,23 @@
-# Story-Koop
+# HM Co-op
 
 HITMAN World of Assassination zu zweit spielen, mit Schwerpunkt auf Story-Missionen.
 
+> Hieß bis story5 „Story-Koop“.
+>
 > **Veränderte Fassung, nicht das offizielle HITMAN Co-op.** Sie basiert auf
 > [HITMAN Co-op by Jordan Rodrigues](https://github.com/JordanRodrigues021/hitman-coop) und wird von
 > Jordan Rodrigues weder erstellt noch unterstützt oder empfohlen. Bitte melde Fehler dieser Fassung
 > nicht dort. Wer die offizielle Mod möchte, bekommt sie im verlinkten Projekt.
 > Ein Fanprojekt, nicht von IO Interactive.
 
-**[Download 0.15.0-story5](../../releases/tag/v0.15.0-story5)** für Windows, Steam oder Epic, Spielversion 3.300.1.
+**[Download 0.15.0-hm1](../../releases/tag/v0.15.0-hm1)** für Windows, Steam oder Epic, Spielversion 3.300.1.
 Beide Spieler brauchen genau dieselbe Version.
 
 ## Teststand
 
-story5 lief mit einem Test-Bot als zweitem Spieler im echten Spiel (Paris und Trainingsgelände):
-speichern, laden, neu starten, Menüs, Kills, Kleidung und Gegenstände. **Mit zwei echten Spielern ist
+hm1 lief mit einem Test-Bot als zweitem Spieler im echten Spiel (Trainingsgelände und die drei
+Zusatzmissionen unten): speichern, laden, neu starten, Rausfliegen und Zurückkommen, Kills, Missionsziele,
+Leichen, Kleidung und Gegenstände. **Mit zwei echten Spielern ist
 diese Version noch nicht getestet**, eine ganze Mission bis zum Ende auch nicht.
 Sichert eure Spielstände.
 
@@ -26,12 +29,33 @@ Von Hand: ZIP entpacken, den Inhalt von `Retail` in `...\HITMAN 3\Retail` kopier
 ## Spielen
 
 1. Beide starten dieselbe Mission (beide müssen den Ort besitzen).
-2. F2 drücken. Einer klickt HOST und dann INVITE neben dem Steam-Freund, der andere nimmt an.
+2. F2 drücken. Einer klickt „Host“ und dann „Invite“ neben dem Steam-Freund, der andere nimmt an.
+
+## Zusatzmissionen
+
+HM Co-op funktioniert auch in **Traditions of the Trade 1.0.0** von TEAM TRADITIONS: drei neue Missionen im
+Hotel in Budapest (Nacht, Tag, „Conventions of the Craft“). Man braucht dafür den Ort Bangkok.
+Die Mission gehört nicht zu diesem Projekt und ist hier nicht enthalten.
+
+Beide Spieler installieren sie, bei geschlossenem Spiel:
+
+1. [Simple Mod Framework 3](https://github.com/hitman-rs/simple-mod-framework/releases) (`Windows.zip`) in einen neuen Ordner
+   im Spielordner entpacken, zum Beispiel `...\HITMAN 3\Simple Mod Framework`, und starten.
+2. [`mod.framework.7z`](https://github.com/kercyx/Tradition-of-the-Trade/releases) dort als Mod hinzufügen und einschalten,
+   in den Optionen der Mission **Play offline** anhaken, dann Deploy.
+3. HITMAN **offline** spielen (unten steht dann „Go Online“): Online zeigt das Spiel nur die Orte vom Server.
+   Unter Destinations steht jetzt **Budapest**, gleich nach Hokkaido. HM Co-op selbst braucht weiter Internet.
+   Falls das Spiel immer online startet: Internet beim Start kurz trennen und danach wieder verbinden
+   (diesen Weg haben wir nicht getestet).
+
+Getestet mit Framework 3.0.7. Nach einem Spiel-Update muss man neu „Deploy“ drücken.
 
 ## Änderungen (Dezember 2026)
 
 Grundlage: [Fork von Aaron3219](https://github.com/Aaron3219/hitman-coop), Commit `07f196e`.
 
+- Fenster (F2), Anzeige im Spiel und Pausenbild neu gestaltet: Blau bist du, Lila ist dein Partner,
+  Gold heißt warten, Rot heißt Problem. Neuer Name.
 - Missionsobjekte des Partners gehen nicht mehr verloren, wenn er sie 10 Sekunden lang nicht annehmen
   konnte (`core/include/coop/MissionQueue.h`).
 - Missionsschritte haben ein eigenes Nachrichtenlimit und werden nicht mehr mit Zonenmeldungen verworfen.

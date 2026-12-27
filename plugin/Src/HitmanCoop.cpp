@@ -390,7 +390,7 @@ void HitmanCoop::Init() {
         Hooks::ZInputAction_Analog->AddDetour(this, &HitmanCoop::OnInputAnalog);
     }
 
-    Logger::Info("[HitmanCoop] Story-Koop v{} (based on HITMAN Co-op by {}) loaded (protocol {}), game version {}.", c_ModVersion, c_Author,
+    Logger::Info("[HitmanCoop] HM Co-op v{} (based on HITMAN Co-op by {}) loaded (protocol {}), game version {}.", c_ModVersion, c_Author,
         coop::kProtocolVersion, m_GameVersion);
 
     // The log (see Log.h), for players and tests alike: what the mod did, and why, next to the
@@ -426,7 +426,7 @@ void HitmanCoop::Init() {
         CoopLog::SetMirror([this](const std::string& p_Line) { m_Test.Raw(p_Line); });
 
     m_World.SetTrace([](const std::string& p_Line) { CoopLog::Tagged(coop::LogLevel::Info, p_Line); });
-    const std::string s_CrashHeader = "Story-Koop " + std::string(c_ModVersion) + " (" + c_BuildMark + "), game " + m_GameVersion;
+    const std::string s_CrashHeader = "HM Co-op " + std::string(c_ModVersion) + " (" + c_BuildMark + "), game " + m_GameVersion;
     // [log] crash_dump = false: no minidump beside the crash report (it holds the game's memory).
     m_CrashDump = GetSettingBool("log", "crash_dump", true);
     CrashTrace::Install(m_Test.Enabled() ? m_Test.Path() + ".crash" : s_Crash, s_CrashHeader,
@@ -445,7 +445,7 @@ void HitmanCoop::Init() {
 // has to ask. Nothing that identifies the player (no paths under their user folder, no addresses).
 void HitmanCoop::WriteLogHeader(int p_Patches) {
     using coop::LogLevel;
-    CoopLog::Fmt(LogLevel::Info, "start", "Story-Koop %s, based on HITMAN Co-op by %s, %s (ZHMModSDK %s), protocol %u, log level %s", c_ModVersion, c_Author,
+    CoopLog::Fmt(LogLevel::Info, "start", "HM Co-op %s, based on HITMAN Co-op by %s, %s (ZHMModSDK %s), protocol %u, log level %s", c_ModVersion, c_Author,
         c_BuildMark, c_SdkName, coop::kProtocolVersion, ToLowerCopy(coop::LogLevelName(CoopLog::Level())).c_str());
 
     const std::string s_Game = GameFolder();
@@ -575,8 +575,8 @@ void HitmanCoop::OnEngineInitialized() {
     // the wrong places (players on 3.280 crashed with the 3.290 build the moment the partner's
     // stand-in appeared). An unknown version isn't held against it.
     if (!m_AnyGameVersion && m_GameVersion != "unknown" && !GameSupported(m_GameVersion))
-        m_WrongGame = "This Story-Koop build is for game " + std::string(c_GameTarget) + ".x, and this game is " + m_GameVersion +
-            ". Co-op stays off so nothing can break: get the Story-Koop build for your game version, or update the game.";
+        m_WrongGame = "This HM Co-op build is for game " + std::string(c_GameTarget) + ".x, and this game is " + m_GameVersion +
+            ". Co-op stays off so nothing can break: get the HM Co-op build for your game version, or update the game.";
 
     if (!m_WrongGame.empty() && m_Unsupported.empty())
         m_Unsupported = "the build for this game version";
@@ -615,7 +615,7 @@ std::string HitmanCoop::UnsupportedText() const {
     if (!m_WrongGame.empty())
         return m_WrongGame;
 
-    return "Story-Koop can't run on this game version (" + m_GameVersion + "): it lacks " + m_Unsupported +
+    return "HM Co-op can't run on this game version (" + m_GameVersion + "): it lacks " + m_Unsupported +
         ". Update the game and the mod.";
 }
 
@@ -990,7 +990,7 @@ bool HitmanCoop::KeyAllowed() const {
 
 std::string HitmanCoop::WindowKey() {
     const std::string s_Name = Hotkeys::Name(Hotkeys::Get(Hotkeys::Action::OpenWindow));
-    return s_Name.empty() ? std::string("~ (then CO-OP)") : s_Name;
+    return s_Name.empty() ? std::string("~ (then HM Co-op)") : s_Name;
 }
 
 void HitmanCoop::PushCommand(const Command& p_Command) {
@@ -1125,7 +1125,7 @@ bool HitmanCoop::OnTeamEvent(const std::string& p_Name, const std::string& p_Jso
     if (p_Name == "Coop_ReadyCheck") {
         m_PartnerAskedReadyAt = s_Now;
         m_World.NotifyAs(SdkWorld::ToastKind::Partner, s_Partner + " asks: ready? Press " + (s_ReadyKey.empty() ? std::string("I'm ready") : s_ReadyKey) +
-            " (or the button in CO-OP) when you are.");
+            " (or the button in HM Co-op) when you are.");
         return true;
     }
 
@@ -1162,7 +1162,7 @@ bool HitmanCoop::OnTeamEvent(const std::string& p_Name, const std::string& p_Jso
     if (p_Name == "Coop_ComeHere") {
         m_World.Pulse();
         m_World.NotifyAs(SdkWorld::ToastKind::Partner, s_Partner + " asks you to come to them: follow the arrow, or press " +
-            (s_RegroupKey.empty() ? std::string("Regroup in CO-OP") : s_RegroupKey) + " to regroup.");
+            (s_RegroupKey.empty() ? std::string("Regroup in HM Co-op") : s_RegroupKey) + " to regroup.");
         return true;
     }
 
@@ -1715,7 +1715,7 @@ void HitmanCoop::OnFrameUpdate(const SGameUpdateEvent& p_UpdateEvent) {
                 m_WhatsNew = s_Notes;
             }
 
-            m_World.Notify(std::string("Story-Koop updated itself to ") + c_ModVersion + ". What's new is on screen, and in CO-OP > About.");
+            m_World.Notify(std::string("HM Co-op updated itself to ") + c_ModVersion + ". What's new is on screen, and on the About page.");
             AppendLog(std::string("update: now ") + c_ModVersion);
             m_Test.Trace(std::string("update: now ") + c_ModVersion + ", what's new: " + s_Notes.substr(0, 200));
         }
@@ -2338,6 +2338,9 @@ void HitmanCoop::RunTestChannel(double p_Now) {
             m_World.SetVictimSend(s_Arg != "off");
         else if (s_Verb == "behind")
             m_Test.Trace("behind: " + m_World.StepBehindNearestNpc(s_Arg.empty() ? 0.7f : std::stof(s_Arg)));
+        // targetnpc <part of a name>: behind that NPC, wherever they are.
+        else if (s_Verb == "targetnpc")
+            m_Test.Trace("behind: " + m_World.StepBehindNearestNpc(0.7f, false, s_Arg));
         else if (s_Verb == "itemsync")
             m_Test.Trace(m_World.ItemSyncTest());
         else if (s_Verb == "calmedfrom")
@@ -2532,9 +2535,9 @@ void HitmanCoop::WatchRelay(double p_Now) {
 
         // On stream, the code isn't shown: it's in the CO-OP window (hidden too) and the clipboard.
         if (m_StreamerSetting)
-            m_World.Notify("Your join code is ready (hidden: streamer mode). Copy it in the CO-OP window.");
+            m_World.Notify("Your join code is ready (hidden: streamer mode). Copy it in the HM Co-op window.");
         else
-            m_World.Notify("Join code: " + m_Relay->code + ". Your friend types it in their CO-OP window.");
+            m_World.Notify("Join code: " + m_Relay->code + ". Your friend types it in their HM Co-op window (F2).");
     }
 
     if (m_Relay->phase == coop::RelayState::Phase::Failed && !m_RelayFailShown) {

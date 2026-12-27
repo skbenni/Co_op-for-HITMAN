@@ -69,7 +69,7 @@ if (COOP_BUILD_NETTEST)
     set_target_properties(coop_nettest PROPERTIES OUTPUT_NAME "HitmanCoop-NetTest")
     target_link_libraries(coop_nettest PRIVATE coop_core winmm)
     target_compile_definitions(coop_nettest PRIVATE COOP_DEFAULT_RELAY="${COOP_DEFAULT_RELAY}")
-    coop_add_version_resource(coop_nettest VFT_APP "Story-Koop connection test" "Test-Connection" "Test-Connection.exe")
+    coop_add_version_resource(coop_nettest VFT_APP "HM Co-op connection test" "Test-Connection" "Test-Connection.exe")
 
     if (MSVC)
         target_compile_options(coop_nettest PRIVATE /W4 /permissive-)

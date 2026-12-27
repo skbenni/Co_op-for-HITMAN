@@ -1,4 +1,4 @@
-// The HITMAN Co-op look (see UiKit.h).
+// The HITMAN Co-op look, as HM Co-op changed it (see UiKit.h).
 #include "UiKit.h"
 #include "MenuLayout.h"
 
@@ -19,21 +19,20 @@ namespace {
         return s_Hash ? std::string(p_Label, s_Hash) : std::string(p_Label);
     }
 
-    // The byte length of the UTF-8 character at p_At.
-    int CharLength(unsigned char p_Lead) {
-        return p_Lead < 0x80 ? 1 : (p_Lead >> 5) == 0x6 ? 2 : (p_Lead >> 4) == 0xE ? 3 : (p_Lead >> 3) == 0x1E ? 4 : 1;
-    }
-
     ImVec4 White(float p_Alpha) { return ImVec4(1.f, 1.f, 1.f, p_Alpha); }
 
-    // Text drawn into a reserved box at the cursor (the layout moves past it).
-    void SpacedLine(Weight p_Weight, float p_Size, const std::string& p_Text, ImU32 p_Colour, float p_Spacing) {
-        ImFont* s_Font = Font(p_Weight);
-        const float s_Size = FontPixels() * p_Size;
-        const ImVec2 s_At = ImGui::GetCursorScreenPos();
-        SpacedText(ImGui::GetWindowDrawList(), s_Font, s_Size, s_At, p_Colour, p_Text, p_Spacing);
-        ImGui::Dummy(ImVec2(SpacedWidth(s_Font, s_Size, p_Text, p_Spacing), s_Size));
+    ImVec4 Mix(const ImVec4& p_A, const ImVec4& p_B, float p_T) {
+        return ImVec4(p_A.x + (p_B.x - p_A.x) * p_T, p_A.y + (p_B.y - p_A.y) * p_T, p_A.z + (p_B.z - p_A.z) * p_T, p_A.w + (p_B.w - p_A.w) * p_T);
     }
+
+    // The keyboard's focus, around the item just made (these are drawn by hand, so ImGui doesn't).
+    void FocusRing() {
+        if (ImGui::IsItemFocused() && ImGui::GetIO().NavVisible)
+            ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), Col(c_Paper), S(6.f), 0, S(2.f));
+    }
+
+    // Type on a blue button.
+    const ImVec4 c_OnBlue(0.03f, 0.08f, 0.14f, 1.f);
 }
 
 ImU32 Col(const ImVec4& p_Colour, float p_Alpha) {
@@ -71,8 +70,9 @@ void PushTheme() {
     ImGuiStyle& s_Style = ImGui::GetStyle();
     g_Saved = s_Style;
     g_Pushed = true;
-    s_Style.WindowRounding = s_Style.ChildRounding = s_Style.FrameRounding = s_Style.PopupRounding = 0.f;
-    s_Style.ScrollbarRounding = s_Style.GrabRounding = s_Style.TabRounding = 0.f;
+    s_Style.WindowRounding = s_Style.PopupRounding = S(10.f);
+    s_Style.ChildRounding = S(8.f);
+    s_Style.FrameRounding = s_Style.GrabRounding = s_Style.ScrollbarRounding = s_Style.TabRounding = S(6.f);
     s_Style.WindowBorderSize = s_Style.ChildBorderSize = s_Style.FrameBorderSize = 0.f;
     s_Style.PopupBorderSize = 1.f;
     s_Style.FramePadding = ImVec2(S(10.f), S(7.f));
@@ -85,41 +85,39 @@ void PushTheme() {
     ImVec4* c = s_Style.Colors;
     c[ImGuiCol_Text] = c_Paper;
     c[ImGuiCol_TextDisabled] = c_Muted;
-    c[ImGuiCol_WindowBg] = ImVec4(0.03f, 0.03f, 0.035f, 0.97f);
+    c[ImGuiCol_WindowBg] = ImVec4(c_Night.x, c_Night.y, c_Night.z, 0.97f);
     c[ImGuiCol_ChildBg] = ImVec4(0.f, 0.f, 0.f, 0.f);
-    c[ImGuiCol_PopupBg] = ImVec4(0.06f, 0.06f, 0.07f, 0.98f);
-    c[ImGuiCol_Border] = White(0.12f);
-    c[ImGuiCol_FrameBg] = White(0.06f);
-    c[ImGuiCol_FrameBgHovered] = White(0.10f);
-    c[ImGuiCol_FrameBgActive] = White(0.14f);
-    c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgActive] = c[ImGuiCol_TitleBgCollapsed] = c_Ink;
+    c[ImGuiCol_PopupBg] = c_Slate;
+    c[ImGuiCol_Border] = White(0.14f);
+    c[ImGuiCol_FrameBg] = c_Raised;
+    c[ImGuiCol_FrameBgHovered] = Mix(c_Raised, White(1.f), 0.08f);
+    c[ImGuiCol_FrameBgActive] = Mix(c_Raised, White(1.f), 0.14f);
+    c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgActive] = c[ImGuiCol_TitleBgCollapsed] = c_Night;
     c[ImGuiCol_ScrollbarBg] = ImVec4(0.f, 0.f, 0.f, 0.f);
-    c[ImGuiCol_ScrollbarGrab] = White(0.16f);
-    c[ImGuiCol_ScrollbarGrabHovered] = White(0.30f);
-    c[ImGuiCol_ScrollbarGrabActive] = White(0.45f);
-    c[ImGuiCol_CheckMark] = c_Red;
-    c[ImGuiCol_SliderGrab] = c_Red;
+    c[ImGuiCol_ScrollbarGrab] = White(0.20f);
+    c[ImGuiCol_ScrollbarGrabHovered] = White(0.34f);
+    c[ImGuiCol_ScrollbarGrabActive] = White(0.48f);
+    c[ImGuiCol_CheckMark] = c[ImGuiCol_SliderGrab] = c_You;
+#if IMGUI_VERSION_NUM >= 19270
+    c[ImGuiCol_CheckboxSelectedBg] = c_Raised;
+#endif
     c[ImGuiCol_SliderGrabActive] = c_Paper;
-    c[ImGuiCol_Button] = White(0.07f);
-    c[ImGuiCol_ButtonHovered] = c_Red;
-    c[ImGuiCol_ButtonActive] = c_RedDim;
-    c[ImGuiCol_Header] = White(0.06f);
-    c[ImGuiCol_HeaderHovered] = White(0.10f);
-    c[ImGuiCol_HeaderActive] = White(0.14f);
-    c[ImGuiCol_Separator] = White(0.10f);
-    c[ImGuiCol_SeparatorHovered] = c[ImGuiCol_SeparatorActive] = c_Red;
-    c[ImGuiCol_ResizeGrip] = White(0.08f);
-    c[ImGuiCol_ResizeGripHovered] = c[ImGuiCol_ResizeGripActive] = c_Red;
-    c[ImGuiCol_Tab] = White(0.04f);
-    c[ImGuiCol_TabHovered] = c_Red;
-    c[ImGuiCol_TabSelected] = White(0.12f);
-    c[ImGuiCol_TabSelectedOverline] = c_Red;
-    c[ImGuiCol_TableHeaderBg] = White(0.05f);
-    c[ImGuiCol_TableBorderStrong] = White(0.10f);
-    c[ImGuiCol_TableBorderLight] = White(0.06f);
-    c[ImGuiCol_TableRowBgAlt] = White(0.02f);
-    c[ImGuiCol_TextSelectedBg] = ImVec4(c_Red.x, c_Red.y, c_Red.z, 0.35f);
-    c[ImGuiCol_PlotLines] = c[ImGuiCol_PlotHistogram] = c_Red;
+    c[ImGuiCol_Button] = c_Raised;
+    c[ImGuiCol_ButtonHovered] = Mix(c_Raised, White(1.f), 0.16f);
+    c[ImGuiCol_ButtonActive] = Mix(c_Raised, White(1.f), 0.26f);
+    c[ImGuiCol_Header] = c_Slate;
+    c[ImGuiCol_HeaderHovered] = c_Raised;
+    c[ImGuiCol_HeaderActive] = Mix(c_Raised, White(1.f), 0.10f);
+    c[ImGuiCol_Separator] = White(0.12f);
+    c[ImGuiCol_SeparatorHovered] = c[ImGuiCol_SeparatorActive] = c_You;
+    c[ImGuiCol_ResizeGrip] = White(0.12f);
+    c[ImGuiCol_ResizeGripHovered] = c[ImGuiCol_ResizeGripActive] = c_You;
+    c[ImGuiCol_TableHeaderBg] = c_Slate;
+    c[ImGuiCol_TableBorderStrong] = White(0.12f);
+    c[ImGuiCol_TableBorderLight] = White(0.07f);
+    c[ImGuiCol_TableRowBgAlt] = White(0.025f);
+    c[ImGuiCol_TextSelectedBg] = ImVec4(c_You.x, c_You.y, c_You.z, 0.35f);
+    c[ImGuiCol_PlotLines] = c[ImGuiCol_PlotHistogram] = c_You;
     c[ImGuiCol_NavCursor] = c_Paper;
 }
 
@@ -130,67 +128,30 @@ void PopTheme() {
     g_Pushed = false;
 }
 
-std::string Upper(const std::string& p_Text) {
-    std::string s_Out = p_Text;
+std::string Fit(ImFont* p_Font, float p_Size, const std::string& p_Text, float p_Width) {
+    const auto Width = [&](const std::string& p_What) { return p_Font->CalcTextSizeA(p_Size, FLT_MAX, 0.f, p_What.c_str()).x; };
 
-    for (char& c : s_Out)
-        if (c >= 'a' && c <= 'z')
-            c = static_cast<char>(c - 'a' + 'A');
+    if (Width(p_Text) <= p_Width)
+        return p_Text;
 
-    return s_Out;
-}
+    std::string s_Short = p_Text;
 
-float SpacedWidth(ImFont* p_Font, float p_Size, const std::string& p_Text, float p_Spacing) {
-    float s_Width = 0.f;
-    int s_Count = 0;
+    while (!s_Short.empty() && Width(s_Short + "...") > p_Width) {
+        // A whole UTF-8 character at a time.
+        while (s_Short.size() > 1 && (static_cast<unsigned char>(s_Short.back()) & 0xC0) == 0x80)
+            s_Short.pop_back();
 
-    for (size_t i = 0; i < p_Text.size();) {
-        const int s_Len = CharLength(static_cast<unsigned char>(p_Text[i]));
-        s_Width += p_Font->CalcTextSizeA(p_Size, FLT_MAX, 0.f, p_Text.c_str() + i, p_Text.c_str() + std::min(p_Text.size(), i + s_Len)).x;
-        i += s_Len;
-        ++s_Count;
+        s_Short.pop_back();
     }
 
-    return s_Width + p_Spacing * std::max(0, s_Count - 1);
-}
-
-void SpacedText(ImDrawList* p_List, ImFont* p_Font, float p_Size, ImVec2 p_At, ImU32 p_Colour, const std::string& p_Text, float p_Spacing) {
-    float s_X = p_At.x;
-
-    for (size_t i = 0; i < p_Text.size();) {
-        const int s_Len = CharLength(static_cast<unsigned char>(p_Text[i]));
-        const char* s_Begin = p_Text.c_str() + i;
-        const char* s_End = p_Text.c_str() + std::min(p_Text.size(), i + s_Len);
-        p_List->AddText(p_Font, p_Size, ImVec2(s_X, p_At.y), p_Colour, s_Begin, s_End);
-        s_X += p_Font->CalcTextSizeA(p_Size, FLT_MAX, 0.f, s_Begin, s_End).x + p_Spacing;
-        i += s_Len;
-    }
-}
-
-void Title(const char* p_Text, const char* p_Subtitle) {
-    SpacedLine(Weight::Black, 1.6f, Upper(p_Text), Col(c_Paper), S(3.f));
-    const ImVec2 s_At = ImGui::GetCursorScreenPos();
-    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(s_At.x, s_At.y + S(2.f)), ImVec2(s_At.x + S(38.f), s_At.y + S(5.f)), Col(c_Red));
-    ImGui::Dummy(ImVec2(S(38.f), S(8.f)));
-
-    if (p_Subtitle && *p_Subtitle) {
-        PushFont(Weight::Light, 1.05f);
-        ImGui::PushStyleColor(ImGuiCol_Text, c_Muted);
-        ImGui::TextWrapped("%s", p_Subtitle);
-        ImGui::PopStyleColor();
-        PopFont();
-    }
-
-    Gap(6.f);
+    return s_Short + "...";
 }
 
 void Heading(const char* p_Text) {
-    Gap(8.f);
-    SpacedLine(Weight::Bold, 0.8f, Upper(p_Text), Col(c_Muted), S(1.6f));
-    const ImVec2 s_At = ImGui::GetCursorScreenPos();
-    const float s_Width = ImGui::GetContentRegionAvail().x;
-    ImGui::GetWindowDrawList()->AddLine(ImVec2(s_At.x, s_At.y + S(1.f)), ImVec2(s_At.x + s_Width, s_At.y + S(1.f)), Col(White(0.12f)));
-    ImGui::Dummy(ImVec2(s_Width, S(4.f)));
+    Gap(10.f);
+    PushFont(Weight::Bold, 1.05f);
+    ImGui::TextUnformatted(p_Text);
+    PopFont();
 }
 
 // Use step indices for both keyboard and pointer input. Applying changes during
@@ -230,33 +191,101 @@ float LogHeight(float p_ReservedBelow) {
     return std::max(s_Minimum, ImGui::GetContentRegionAvail().y - p_ReservedBelow);
 }
 
+// Lines of at most p_Width, broken between words (a word longer than a line is broken between
+// letters). ImGui's own wrapping (1.92) splits words.
+static std::vector<std::string> WrapLine(ImFont* p_Font, float p_Size, const std::string& p_Text, float p_Width) {
+    std::vector<std::string> s_Lines;
+    std::string s_Line;
+    size_t i = 0;
+    const auto Width = [&](const std::string& t) { return p_Font->CalcTextSizeA(p_Size, FLT_MAX, 0.f, t.c_str()).x; };
+
+    while (i < p_Text.size()) {
+        const size_t s_End = std::min(p_Text.find(' ', i), p_Text.size());
+        std::string s_Word = p_Text.substr(i, s_End - i);
+        i = s_End + 1;
+        const std::string s_Try = s_Line.empty() ? s_Word : s_Line + " " + s_Word;
+
+        if (Width(s_Try) <= p_Width) {
+            s_Line = s_Try;
+            continue;
+        }
+
+        if (!s_Line.empty())
+            s_Lines.push_back(s_Line);
+
+        // A word wider than a whole line: as much of it as fits, then the rest.
+        while (Width(s_Word) > p_Width && s_Word.size() > 1) {
+            size_t n = s_Word.size() - 1;
+            while (n > 1 && Width(s_Word.substr(0, n)) > p_Width)
+                --n;
+            s_Lines.push_back(s_Word.substr(0, n));
+            s_Word = s_Word.substr(n);
+        }
+
+        s_Line = s_Word;
+    }
+
+    if (!s_Line.empty())
+        s_Lines.push_back(s_Line);
+
+    return s_Lines;
+}
+
+std::vector<std::string> WrapWords(ImFont* p_Font, float p_Size, const std::string& p_Text, float p_Width) {
+    std::vector<std::string> s_All;
+
+    for (size_t i = 0; i <= p_Text.size();) {
+        const size_t s_End = std::min(p_Text.find('\n', i), p_Text.size());
+        std::vector<std::string> s_Lines = WrapLine(p_Font, p_Size, p_Text.substr(i, s_End - i), p_Width);
+
+        if (s_Lines.empty() && s_End < p_Text.size())
+            s_Lines.emplace_back(); // an empty line between two others
+
+        s_All.insert(s_All.end(), s_Lines.begin(), s_Lines.end());
+        i = s_End + 1;
+    }
+
+    return s_All;
+}
+
+// Printf-style text in the current font, wrapped to the rest of the line.
+static void Paragraph(const char* p_Format, va_list p_Args) {
+    va_list s_Again;
+    va_copy(s_Again, p_Args);
+    std::string s_Text(static_cast<size_t>(std::max(0, vsnprintf(nullptr, 0, p_Format, s_Again))), '\0');
+    va_end(s_Again);
+    vsnprintf(s_Text.data(), s_Text.size() + 1, p_Format, p_Args);
+    std::string s_Wrapped;
+
+    for (const std::string& s_Line : WrapWords(ImGui::GetFont(), ImGui::GetFontSize(), s_Text, ImGui::GetContentRegionAvail().x))
+        s_Wrapped += (s_Wrapped.empty() ? "" : "\n") + s_Line;
+
+    ImGui::TextUnformatted(s_Wrapped.c_str());
+}
+
 void StatusText(const ImVec4& p_Colour, const char* p_Format, ...) {
     va_list s_Args;
     va_start(s_Args, p_Format);
     ImGui::PushStyleColor(ImGuiCol_Text, p_Colour);
-    ImGui::TextWrappedV(p_Format, s_Args);
+    Paragraph(p_Format, s_Args);
     ImGui::PopStyleColor();
     va_end(s_Args);
 }
 
 void Caption(const char* p_Format, ...) {
-    char s_Buffer[1024];
     va_list s_Args;
     va_start(s_Args, p_Format);
-    vsnprintf(s_Buffer, sizeof(s_Buffer), p_Format, s_Args);
-    va_end(s_Args);
     ImGui::PushStyleColor(ImGuiCol_Text, c_Muted);
-    ImGui::TextWrapped("%s", s_Buffer);
+    Paragraph(p_Format, s_Args);
     ImGui::PopStyleColor();
+    va_end(s_Args);
 }
 
 void Body(const char* p_Format, ...) {
-    char s_Buffer[1024];
     va_list s_Args;
     va_start(s_Args, p_Format);
-    vsnprintf(s_Buffer, sizeof(s_Buffer), p_Format, s_Args);
+    Paragraph(p_Format, s_Args);
     va_end(s_Args);
-    ImGui::TextWrapped("%s", s_Buffer);
 }
 
 void SameLineIfFits(float p_Width, float p_Gap) {
@@ -310,25 +339,17 @@ bool WrappedCheckbox(const char* p_Label, bool* p_Value) {
     return ImGui::Checkbox(WrappedLabel(p_Label, s_Width).c_str(), p_Value);
 }
 
-namespace {
-    struct ButtonLabel {
-        std::string text;
-        ImFont* font = Font(Weight::Bold);
-        float size = FontPixels() * 0.9f;
-        float spacing = S(1.2f);
-        float textWidth = SpacedWidth(font, size, text, spacing);
-        float width = textWidth + S(32.f);
-
-        explicit ButtonLabel(const char* p_Label) : text(Upper(Visible(p_Label))) {}
-    };
+float ButtonWidth(const char* p_Label) {
+    return Font(Weight::Medium)->CalcTextSizeA(FontPixels(), FLT_MAX, 0.f, Visible(p_Label).c_str()).x + S(32.f);
 }
 
-float ButtonWidth(const char* p_Label) { return ButtonLabel(p_Label).width; }
-
-bool Button(const char* p_Label, Style p_Style, float p_Width, float p_Height, bool p_Enabled) {
-    const ButtonLabel s_Label(p_Label);
-    const float s_H = p_Height > 0.f ? p_Height : S(36.f);
-    const float s_W = p_Width > 0.f ? p_Width : p_Width < 0.f ? std::max(S(40.f), ImGui::GetContentRegionAvail().x) : s_Label.width;
+bool Button(const char* p_Label, Style p_Style, float p_Width, float p_Height, bool p_Enabled, const char* p_Key) {
+    const std::string s_Text = Visible(p_Label);
+    ImFont* s_Font = Font(Weight::Medium);
+    const float s_Size = FontPixels();
+    const float s_TextWidth = s_Font->CalcTextSizeA(s_Size, FLT_MAX, 0.f, s_Text.c_str()).x;
+    const float s_H = p_Height > 0.f ? p_Height : std::max(S(36.f), s_Size + S(16.f));
+    const float s_W = p_Width > 0.f ? p_Width : p_Width < 0.f ? std::max(S(40.f), ImGui::GetContentRegionAvail().x) : s_TextWidth + S(32.f);
 
     ImGui::PushID(p_Label);
     const bool s_Clicked = ImGui::InvisibleButton("##kit", ImVec2(s_W, s_H)) && p_Enabled;
@@ -341,179 +362,179 @@ bool Button(const char* p_Label, Style p_Style, float p_Width, float p_Height, b
 
     const ImVec2 s_Min = ImGui::GetItemRectMin();
     const ImVec2 s_Max = ImGui::GetItemRectMax();
-    const float s_Alpha = p_Enabled ? (s_Held ? 0.85f : 1.f) : 0.35f;
+    const float s_Alpha = p_Enabled ? 1.f : 0.45f;
+    const float s_Lift = s_Held ? 0.26f : s_Hovered ? 0.16f : 0.f;
     ImDrawList* s_List = ImGui::GetWindowDrawList();
-    ImU32 s_TextCol = Col(c_Paper, s_Alpha);
+    ImVec4 s_Ink = c_Paper;
 
     switch (p_Style) {
         case Style::Primary:
-            s_List->AddRectFilled(s_Min, s_Max, Col(s_Hovered ? c_Paper : c_Red, s_Alpha));
-            s_TextCol = Col(s_Hovered ? c_Ink : c_Paper, s_Alpha);
+            s_List->AddRectFilled(s_Min, s_Max, Col(Mix(c_You, White(1.f), s_Lift * 2.f), s_Alpha), S(6.f));
+            s_Ink = c_OnBlue;
             break;
         case Style::Secondary:
-            s_List->AddRectFilled(s_Min, s_Max, Col(s_Hovered ? c_Paper : White(0.06f), s_Alpha));
-            if (!s_Hovered)
-                s_List->AddRect(s_Min, s_Max, Col(White(0.32f), s_Alpha));
-            s_TextCol = Col(s_Hovered ? c_Ink : c_Paper, s_Alpha);
+            s_List->AddRectFilled(s_Min, s_Max, Col(Mix(c_Raised, White(1.f), s_Lift), s_Alpha), S(6.f));
             break;
         case Style::Ghost:
-            s_TextCol = Col(s_Hovered ? c_Paper : c_Muted, s_Alpha);
-            if (s_Hovered)
-                s_List->AddLine(ImVec2(s_Min.x + S(16.f), s_Max.y - S(7.f)), ImVec2(s_Min.x + S(16.f) + s_Label.textWidth, s_Max.y - S(7.f)), Col(c_Red));
+            if (s_Lift > 0.f)
+                s_List->AddRectFilled(s_Min, s_Max, Col(c_Raised, s_Alpha), S(6.f));
+            s_Ink = s_Hovered ? c_Paper : c_Muted;
             break;
         case Style::Danger:
-            s_List->AddRectFilled(s_Min, s_Max, Col(s_Hovered ? c_Red : White(0.03f), s_Alpha));
-            s_List->AddRect(s_Min, s_Max, Col(c_Red, s_Alpha));
+            s_List->AddRectFilled(s_Min, s_Max, Col(ImVec4(c_Red.x, c_Red.y, c_Red.z, 0.10f + s_Lift), s_Alpha), S(6.f));
+            s_List->AddRect(s_Min, s_Max, Col(c_Red, s_Alpha), S(6.f));
             break;
     }
 
-    const float s_X = p_Style == Style::Ghost ? s_Min.x + S(16.f) : s_Min.x + (s_W - s_Label.textWidth) * 0.5f;
-    SpacedText(s_List, s_Label.font, s_Label.size, ImVec2(s_X, s_Min.y + (s_H - s_Label.size) * 0.5f), s_TextCol, s_Label.text, s_Label.spacing);
-    return s_Clicked;
-}
+    FocusRing();
+    const float s_Y = s_Min.y + (s_H - s_Size) * 0.5f;
+    float s_X = s_Min.x + std::max(0.f, (s_W - s_TextWidth) * 0.5f);
 
-float TileWidth(const char* p_Line) {
-    return Font(Weight::Regular)->CalcTextSizeA(FontPixels() * 0.88f, FLT_MAX, 0.f, p_Line).x + S(32.f);
-}
+    // One of a grid of actions: the label at the left, the hotkey at the right when both fit.
+    if (p_Key) {
+        s_X = s_Min.x + S(12.f);
+        const float s_KeySize = s_Size * 0.8f;
+        const float s_KeyWidth = Font(Weight::Regular)->CalcTextSizeA(s_KeySize, FLT_MAX, 0.f, p_Key).x;
 
-bool Tile(const char* p_Id, const char* p_Icon, const char* p_Title, const char* p_Line, ImVec2 p_Size, bool p_Primary, bool p_Enabled) {
-    const float s_Pad = S(16.f);
-    const float s_Base = FontPixels();
-    const float s_Wrap = std::max(1.f, p_Size.x - s_Pad * 2.f);
-    const float s_LineHeight = p_Line && *p_Line ? Font(Weight::Regular)->CalcTextSizeA(s_Base * 0.88f, FLT_MAX, s_Wrap, p_Line).y : 0.f;
-    p_Size.y += std::max(0.f, s_LineHeight - s_Base * 0.88f);
-    ImGui::PushID(p_Id);
-    const bool s_Clicked = ImGui::InvisibleButton("##tile", p_Size) && p_Enabled;
-    const bool s_Hovered = p_Enabled && ImGui::IsItemHovered();
-    ImGui::PopID();
-
-    if (s_Hovered)
-        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-
-    const ImVec2 s_Min = ImGui::GetItemRectMin();
-    const ImVec2 s_Max = ImGui::GetItemRectMax();
-    const float s_Alpha = p_Enabled ? 1.f : 0.35f;
-    ImDrawList* s_List = ImGui::GetWindowDrawList();
-    const ImVec4 s_Fill = s_Hovered ? c_Paper : p_Primary ? c_Red : White(0.05f);
-    const ImVec4 s_Ink = s_Hovered ? c_Ink : c_Paper;
-    s_List->AddRectFilled(s_Min, s_Max, Col(s_Fill, s_Alpha));
-
-    if (!p_Primary && !s_Hovered)
-        s_List->AddRectFilled(s_Min, ImVec2(s_Min.x + S(3.f), s_Max.y), Col(c_Red, s_Alpha));
-
-    s_List->AddText(Font(Weight::Regular), s_Base * 1.9f, ImVec2(s_Min.x + s_Pad, s_Min.y + s_Pad - S(6.f)), Col(s_Ink, s_Alpha), p_Icon);
-    const float s_TitleSize = s_Base * 1.35f;
-    const float s_TitleY = s_Max.y - s_Pad - s_TitleSize - (s_LineHeight > 0.f ? s_LineHeight + s_Base * 0.37f : 0.f);
-    SpacedText(s_List, Font(Weight::Black), s_TitleSize, ImVec2(s_Min.x + s_Pad, s_TitleY), Col(s_Ink, s_Alpha), Upper(p_Title), S(1.8f));
-
-    if (p_Line && *p_Line) {
-        const ImVec4 s_LineCol = s_Hovered ? ImVec4(0.2f, 0.2f, 0.22f, 1.f) : p_Primary ? ImVec4(1.f, 0.85f, 0.85f, 1.f) : c_Muted;
-        s_List->AddText(Font(Weight::Regular), s_Base * 0.88f, ImVec2(s_Min.x + s_Pad, s_Max.y - s_Pad - s_LineHeight), Col(s_LineCol, s_Alpha), p_Line, nullptr, s_Wrap);
+        if (s_TextWidth + s_KeyWidth + S(36.f) <= s_W)
+            s_List->AddText(Font(Weight::Regular), s_KeySize, ImVec2(s_Max.x - S(12.f) - s_KeyWidth, s_Min.y + (s_H - s_KeySize) * 0.5f),
+                Col(c_Muted, s_Alpha), p_Key);
     }
 
+    s_List->PushClipRect(s_Min, s_Max, true);
+    s_List->AddText(s_Font, s_Size, ImVec2(s_X, s_Y), Col(s_Ink, s_Alpha), s_Text.c_str());
+    s_List->PopClipRect();
     return s_Clicked;
 }
 
-bool NavItem(const char* p_Icon, const char* p_Label, bool p_Selected, int p_Badge) {
-    const float s_W = ImGui::GetContentRegionAvail().x;
-    const float s_H = S(42.f);
-    ImGui::PushID(p_Label);
-    const bool s_Clicked = ImGui::InvisibleButton("##nav", ImVec2(s_W, s_H));
+bool Tab(const char* p_Label, bool p_Selected, float p_Height, int p_Badge) {
+    ImFont* s_Font = Font(Weight::Medium);
+    const float s_Size = FontPixels();
+    const std::string s_Count = p_Badge <= 0 ? "" : p_Badge > 99 ? "99+" : std::to_string(p_Badge);
+    const float s_TextWidth = s_Font->CalcTextSizeA(s_Size, FLT_MAX, 0.f, p_Label).x;
+    const float s_CountWidth = s_Count.empty() ? 0.f : s_Font->CalcTextSizeA(s_Size * 0.8f, FLT_MAX, 0.f, s_Count.c_str()).x + S(12.f);
+    const bool s_Clicked = ImGui::InvisibleButton(p_Label, ImVec2(s_TextWidth + S(24.f) + (s_CountWidth > 0.f ? s_CountWidth + S(6.f) : 0.f), p_Height));
     const bool s_Hovered = ImGui::IsItemHovered();
-    ImGui::PopID();
+    const ImVec2 s_Min = ImGui::GetItemRectMin();
+    const ImVec2 s_Max = ImGui::GetItemRectMax();
+    ImDrawList* s_List = ImGui::GetWindowDrawList();
 
     if (s_Hovered)
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
-    const ImVec2 s_Min = ImGui::GetItemRectMin();
-    const ImVec2 s_Max = ImGui::GetItemRectMax();
-    ImDrawList* s_List = ImGui::GetWindowDrawList();
+    FocusRing();
+    const float s_Y = s_Min.y + (p_Height - s_Size) * 0.5f;
+    s_List->AddText(s_Font, s_Size, ImVec2(s_Min.x + S(12.f), s_Y), Col(p_Selected || s_Hovered ? c_Paper : c_Muted), p_Label);
 
     if (p_Selected)
-        s_List->AddRectFilled(s_Min, s_Max, Col(c_Paper));
-    else if (s_Hovered)
-        s_List->AddRectFilled(s_Min, s_Max, Col(White(0.08f)));
+        s_List->AddRectFilled(ImVec2(s_Min.x + S(12.f), s_Max.y - S(3.f)), ImVec2(s_Min.x + S(12.f) + s_TextWidth, s_Max.y), Col(c_You), S(1.5f));
 
-    const ImU32 s_Ink = Col(p_Selected ? c_Ink : s_Hovered ? c_Paper : c_Muted);
-    const float s_Base = FontPixels();
-    s_List->AddText(Font(Weight::Regular), s_Base * 1.0f, ImVec2(s_Min.x + S(16.f), s_Min.y + (s_H - s_Base) * 0.5f - S(3.f)), s_Ink, p_Icon);
-    SpacedText(s_List, Font(Weight::Bold), s_Base * 0.8f, ImVec2(s_Min.x + S(52.f), s_Min.y + (s_H - s_Base * 0.8f) * 0.5f), s_Ink, Upper(p_Label), S(1.8f));
-
-    if (p_Badge > 0) {
-        const std::string s_Count = p_Badge > 99 ? "99+" : std::to_string(p_Badge);
-        const float s_R = S(9.f);
-        const ImVec2 s_C(s_Max.x - S(16.f), (s_Min.y + s_Max.y) * 0.5f);
-        s_List->AddCircleFilled(s_C, s_R, Col(c_Red));
-        const ImVec2 s_Ext = Font(Weight::Bold)->CalcTextSizeA(s_Base * 0.72f, FLT_MAX, 0.f, s_Count.c_str());
-        s_List->AddText(Font(Weight::Bold), s_Base * 0.72f, ImVec2(s_C.x - s_Ext.x * 0.5f, s_C.y - s_Ext.y * 0.5f), Col(c_Paper), s_Count.c_str());
+    if (!s_Count.empty()) {
+        const ImVec2 s_At(s_Min.x + S(18.f) + s_TextWidth, s_Y);
+        s_List->AddRectFilled(s_At, ImVec2(s_At.x + s_CountWidth, s_At.y + s_Size), Col(c_Partner), s_Size * 0.5f);
+        s_List->AddText(s_Font, s_Size * 0.8f, ImVec2(s_At.x + S(6.f), s_At.y + s_Size * 0.1f), Col(c_OnBlue), s_Count.c_str());
     }
 
     return s_Clicked;
 }
 
-void Pill(const char* p_Text, const ImVec4& p_Colour, bool p_Inline) {
-    const std::string s_Text = Upper(p_Text);
-    ImFont* s_Font = Font(Weight::Bold);
-    const float s_Size = FontPixels() * 0.72f;
-    const float s_W = SpacedWidth(s_Font, s_Size, s_Text, S(1.f)) + S(14.f);
-    const float s_H = s_Size + S(8.f);
-    if (p_Inline)
-        SameLineIfFits(s_W);
-    const ImVec2 s_At = ImGui::GetCursorScreenPos();
-    const float s_Y = s_At.y + (ImGui::GetTextLineHeight() - s_H) * 0.5f + S(1.f);
+float SideItemWidth(const char* p_Label) {
+    return Font(Weight::Medium)->CalcTextSizeA(FontPixels(), FLT_MAX, 0.f, p_Label).x + S(24.f);
+}
+
+bool SideItem(const char* p_Label, bool p_Selected) {
+    const float s_Size = FontPixels();
+    const bool s_Clicked = ImGui::InvisibleButton(p_Label, ImVec2(std::max(1.f, ImGui::GetContentRegionAvail().x), s_Size + S(16.f)));
+    const bool s_Hovered = ImGui::IsItemHovered();
+    const ImVec2 s_Min = ImGui::GetItemRectMin();
     ImDrawList* s_List = ImGui::GetWindowDrawList();
-    s_List->AddRectFilled(ImVec2(s_At.x, s_Y), ImVec2(s_At.x + s_W, s_Y + s_H), Col(ImVec4(p_Colour.x, p_Colour.y, p_Colour.z, 0.16f)));
-    s_List->AddRectFilled(ImVec2(s_At.x, s_Y), ImVec2(s_At.x + S(2.f), s_Y + s_H), Col(p_Colour));
-    SpacedText(s_List, s_Font, s_Size, ImVec2(s_At.x + S(8.f), s_Y + S(4.f)), Col(p_Colour), s_Text, S(1.f));
-    ImGui::Dummy(ImVec2(s_W, ImGui::GetTextLineHeight()));
+
+    if (s_Hovered)
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+
+    if (p_Selected || s_Hovered)
+        s_List->AddRectFilled(s_Min, ImGui::GetItemRectMax(), Col(p_Selected ? c_Raised : c_Slate), S(6.f));
+
+    FocusRing();
+    s_List->AddText(Font(Weight::Medium), s_Size, ImVec2(s_Min.x + S(12.f), s_Min.y + S(8.f)), Col(p_Selected || s_Hovered ? c_Paper : c_Muted), p_Label);
+    return s_Clicked;
+}
+
+float Pair(ImDrawList* p_List, ImVec2 p_At, float p_FontSize, float p_Width, Link p_Link, const std::string& p_You, const std::string& p_Partner,
+    float p_Alpha) {
+    ImFont* s_Font = Font(Weight::Bold);
+    const float s_R = p_FontSize * 0.32f;       // a dot
+    const float s_Gap = p_FontSize * 0.45f;     // between a name and its dot
+    const float s_Line = p_FontSize * 3.2f;     // between the dots
+    const float s_Fixed = s_Line + 4.f * s_R + 2.f * s_Gap;
+    const float s_Half = std::max(0.f, (p_Width - s_Fixed) * 0.5f);
+    const auto Width = [&](const std::string& p_Text) { return s_Font->CalcTextSizeA(p_FontSize, FLT_MAX, 0.f, p_Text.c_str()).x; };
+    // What one name leaves free, the other may take.
+    const std::string s_You = Fit(s_Font, p_FontSize, p_You, std::max(s_Half, p_Width - s_Fixed - Width(p_Partner)));
+    const std::string s_Partner = Fit(s_Font, p_FontSize, p_Partner, std::max(s_Half, p_Width - s_Fixed - Width(s_You)));
+    const float s_YouWidth = Width(s_You), s_PartnerWidth = Width(s_Partner);
+    const float s_Total = s_Fixed + s_YouWidth + s_PartnerWidth;
+
+    if (!p_List)
+        return s_Total;
+
+    const float s_Y = p_At.y + p_FontSize * 0.52f;
+    const ImVec2 s_A(p_At.x + s_YouWidth + s_Gap + s_R, s_Y);
+    const ImVec2 s_B(s_A.x + 2.f * s_R + s_Line, s_Y);
+    const float s_From = s_A.x + s_R, s_To = s_B.x - s_R;
+    const float s_Thin = std::max(1.f, p_FontSize * 0.09f), s_Thick = std::max(2.f, p_FontSize * 0.2f);
+    p_List->AddText(s_Font, p_FontSize, p_At, Col(c_You, p_Alpha), s_You.c_str());
+    p_List->AddCircleFilled(s_A, s_R, Col(c_You, p_Alpha));
+
+    if (p_Link == Link::Together)
+        p_List->AddRectFilledMultiColor(ImVec2(s_From - s_R * 0.5f, s_Y - s_Thick * 0.5f), ImVec2(s_To + s_R * 0.5f, s_Y + s_Thick * 0.5f), Col(c_You, p_Alpha),
+            Col(c_Partner, p_Alpha), Col(c_Partner, p_Alpha), Col(c_You, p_Alpha));
+    else if (p_Link == Link::Waiting) {
+        const float s_Step = p_FontSize * 0.8f;
+        const float s_Shift = static_cast<float>(std::fmod(ImGui::GetTime() * 0.9, 1.0)) * s_Step;
+
+        for (float x = s_From + s_Shift - s_Step; x < s_To; x += s_Step) {
+            const float s_X0 = std::max(s_From, x), s_X1 = std::min(s_To, x + s_Step * 0.5f);
+
+            if (s_X1 > s_X0)
+                p_List->AddLine(ImVec2(s_X0, s_Y), ImVec2(s_X1, s_Y), Col(c_Gold, p_Alpha), s_Thin * 1.4f);
+        }
+    }
+    else
+        p_List->AddLine(ImVec2(s_From, s_Y), ImVec2(s_To, s_Y), Col(p_Link == Link::Apart ? c_Muted : c_Faint, p_Alpha), s_Thin);
+
+    const bool s_There = p_Link == Link::Apart || p_Link == Link::Together;
+
+    if (s_There)
+        p_List->AddCircleFilled(s_B, s_R, Col(c_Partner, p_Alpha));
+    else
+        p_List->AddCircle(s_B, s_R * 0.9f, Col(p_Link == Link::Waiting ? c_Gold : c_Faint, p_Alpha), 0, s_Thin * 1.4f);
+
+    p_List->AddText(s_Font, p_FontSize, ImVec2(s_B.x + s_R + s_Gap, p_At.y), Col(s_There ? c_Partner : c_Muted, p_Alpha), s_Partner.c_str());
+    return s_Total;
 }
 
 void Dot(const ImVec4& p_Colour, float p_Radius) {
     const ImVec2 s_At = ImGui::GetCursorScreenPos();
     const float s_H = ImGui::GetTextLineHeight();
-    ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(s_At.x + S(p_Radius), s_At.y + s_H * 0.5f), S(p_Radius), Col(p_Colour));
-    ImGui::Dummy(ImVec2(S(p_Radius * 2.f), s_H));
+    ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(s_At.x + p_Radius, s_At.y + s_H * 0.5f), p_Radius, Col(p_Colour));
+    ImGui::Dummy(ImVec2(p_Radius * 2.f, s_H));
 }
 
-void KeyCap(const char* p_Key) {
-    const std::string s_Text = Upper(p_Key);
-    ImFont* s_Font = Font(Weight::Medium);
-    const float s_Size = FontPixels() * 0.8f;
-    const ImVec2 s_Ext = s_Font->CalcTextSizeA(s_Size, FLT_MAX, 0.f, s_Text.c_str());
-    const float s_W = std::max(s_Ext.x + S(12.f), S(22.f));
-    const float s_H = s_Size + S(8.f);
-    const ImVec2 s_At = ImGui::GetCursorScreenPos();
-    const float s_Y = s_At.y + (ImGui::GetTextLineHeight() - s_H) * 0.5f + S(1.f);
-    ImDrawList* s_List = ImGui::GetWindowDrawList();
-    s_List->AddRectFilled(ImVec2(s_At.x, s_Y), ImVec2(s_At.x + s_W, s_Y + s_H), Col(White(0.08f)));
-    s_List->AddRect(ImVec2(s_At.x, s_Y), ImVec2(s_At.x + s_W, s_Y + s_H), Col(White(0.35f)));
-    s_List->AddLine(ImVec2(s_At.x + S(1.f), s_Y + s_H), ImVec2(s_At.x + s_W - S(1.f), s_Y + s_H), Col(White(0.55f)), S(2.f));
-    s_List->AddText(s_Font, s_Size, ImVec2(s_At.x + (s_W - s_Ext.x) * 0.5f, s_Y + S(4.f)), Col(c_Paper), s_Text.c_str());
-    ImGui::Dummy(ImVec2(s_W, ImGui::GetTextLineHeight()));
-}
-
-void BeginCard(const char* p_Id, const ImVec4& p_Accent, float p_Height) {
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, White(0.035f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(16.f), S(12.f)));
-    ImGui::BeginChild(p_Id, ImVec2(0.f, p_Height), (p_Height > 0.f ? ImGuiChildFlags_None : ImGuiChildFlags_AutoResizeY) | ImGuiChildFlags_AlwaysUseWindowPadding,
-        ImGuiWindowFlags_NoScrollbar);
-    const ImVec2 s_Pos = ImGui::GetWindowPos();
-    const ImVec2 s_Size = ImGui::GetWindowSize();
-    ImGui::GetWindowDrawList()->AddRectFilled(s_Pos, ImVec2(s_Pos.x + S(3.f), s_Pos.y + s_Size.y), Col(p_Accent));
+void BeginCard(const char* p_Id, const ImVec4& p_Border, float p_Width, float p_MinHeight) {
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, c_Slate);
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(p_Border.x, p_Border.y, p_Border.z, p_Border.w * 0.55f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(16.f), S(14.f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, std::max(1.f, S(1.5f)));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.f, p_MinHeight), ImVec2(FLT_MAX, FLT_MAX));
+    ImGui::BeginChild(p_Id, ImVec2(p_Width, 0.f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
 }
 
 void EndCard() {
     ImGui::EndChild();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(2);
 }
 
 void Gap(float p_Pixels) { ImGui::Dummy(ImVec2(0.f, S(p_Pixels))); }
-
-void Rule() {
-    const ImVec2 s_At = ImGui::GetCursorScreenPos();
-    const float s_Width = ImGui::GetContentRegionAvail().x;
-    ImGui::GetWindowDrawList()->AddLine(s_At, ImVec2(s_At.x + s_Width, s_At.y), Col(White(0.10f)));
-    ImGui::Dummy(ImVec2(s_Width, S(6.f)));
-}
 }

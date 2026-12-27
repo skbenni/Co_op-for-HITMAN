@@ -2006,7 +2006,7 @@ bool SdkWorld::PutDown(ZActor* p_Actor, uint64_t p_Id, uint8_t p_Flags) {
     return true;
 }
 
-std::string SdkWorld::StepBehindNearestNpc(float p_Distance, bool p_Loneliest) {
+std::string SdkWorld::StepBehindNearestNpc(float p_Distance, bool p_Loneliest, const std::string& p_Name) {
     coop::Transform s_Local;
     auto s_Player = SDK()->GetLocalPlayer();
 
@@ -2014,7 +2014,7 @@ std::string SdkWorld::StepBehindNearestNpc(float p_Distance, bool p_Loneliest) {
         return "no 47";
 
     ZActor* s_Best = nullptr;
-    float s_BestDistance = 30.f;
+    float s_BestDistance = p_Name.empty() ? 30.f : 1e9f;
     float s_BestAlone = 0.f;
     SMatrix s_Matrix;
 
@@ -2034,6 +2034,9 @@ std::string SdkWorld::StepBehindNearestNpc(float p_Distance, bool p_Loneliest) {
 
     for (const auto& [s_Id, s_Npc] : m_NpcsById) {
         if (!s_Npc || !s_Npc->m_bEnabled || ActorDown(s_Npc))
+            continue;
+
+        if (!p_Name.empty() && std::string(s_Npc->m_sActorName.c_str()).find(p_Name) == std::string::npos)
             continue;
 
         // A civilian: guards stand where 47 is trespassing (past the Paris checkpoint), and

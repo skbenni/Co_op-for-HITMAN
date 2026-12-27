@@ -21,9 +21,9 @@ BEGIN
             VALUE "FileVersion", COOP_VERSION_TEXT
             VALUE "InternalName", "@COOP_RC_NAME@"
             VALUE "LegalCopyright", "Copyright (C) 2026 Jordan Rodrigues. GPL-3.0-or-later."
-            VALUE "LegalTrademarks", "HITMAN is a trademark of IO Interactive A/S. Story-Koop is a fan project, not made or endorsed by IOI."
+            VALUE "LegalTrademarks", "HITMAN is a trademark of IO Interactive A/S. HM Co-op is a fan project, not made or endorsed by IOI."
             VALUE "OriginalFilename", "@COOP_RC_FILE@"
-            VALUE "ProductName", "Story-Koop"
+            VALUE "ProductName", "HM Co-op"
             VALUE "ProductVersion", COOP_VERSION_TEXT
             VALUE "Comments", "Changed version, not official. Based on HITMAN Co-op by Jordan Rodrigues, https://github.com/JordanRodrigues021/hitman-coop"
         END

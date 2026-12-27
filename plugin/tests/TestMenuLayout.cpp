@@ -5,8 +5,17 @@
 #include "MenuWindowState.h"
 #include "TestFramework.h"
 
-TEST(MenuLayout_SameProportionsFrom720pTo4K) {
-    for (float height : { 720.f, 1080.f, 1440.f, 2160.f }) {
+TEST(MenuLayout_ReadableInASmallWindow) {
+    // HITMAN in a window half a screen wide: the text stays readable and the menu inside it.
+    const Kit::MenuLayout layout(958.f, 1000.f);
+    CHECK(layout.fontPixels >= Kit::MenuScalePolicy::c_ReadablePixels);
+    CHECK(layout.initialWidth <= 958.f && layout.initialHeight <= 1000.f);
+    const Kit::MenuLayout tiny(400.f, 300.f);
+    CHECK(tiny.minWidth <= 400.f && tiny.minHeight <= 300.f);
+}
+
+TEST(MenuLayout_SameProportionsFrom1080pTo4K) {
+    for (float height : { 1080.f, 1440.f, 2160.f }) {
         const float ratio = height / 1080.f;
         const Kit::MenuLayout layout(1920.f * ratio, height, 0.7f, 1.25f);
         CHECK(std::abs(layout.initialWidth - 700.f * ratio) < 0.001f);
@@ -280,8 +289,8 @@ TEST(MenuLayout_PreservesFirstUseSizeAndMargins) {
     CHECK(hd.initialWidth == 1000 && hd.initialHeight == 680);
     CHECK(hd.maxWidth == 1900 && hd.maxHeight == 1060);
     const Kit::MenuLayout small(1024, 720, 1.f);
-    CHECK(std::abs(small.initialWidth - 1000.f * 1024 / 1920) < 0.001f);
-    CHECK(std::abs(small.initialHeight - 680.f * 1024 / 1920) < 0.001f);
+    CHECK(std::abs(small.initialWidth - 900.f) < 0.001f); // never below 90%, so the text stays readable
+    CHECK(std::abs(small.initialHeight - 612.f) < 0.001f);
 }
 
 TEST(MenuLayoutScope_RestoresAfterEarlyReturn) {

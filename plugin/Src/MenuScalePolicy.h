@@ -53,7 +53,9 @@ namespace Kit {
         };
 
         static float Display(float p_Width, float p_Height) {
-            return std::max(0.f, std::min(p_Width / 1920.f, p_Height / 1080.f));
+            // Not below 0.9: in a small game window the text would be too small to read (the layout still
+            // never makes the menu larger than the screen).
+            return std::max(0.9f, std::min(p_Width / 1920.f, p_Height / 1080.f));
         }
     };
 

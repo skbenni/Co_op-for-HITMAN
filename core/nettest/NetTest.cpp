@@ -1313,7 +1313,7 @@ int main(int argc, char** argv) {
     // 1 ms sleeps where Windows honours it (see ShortSleep for where it doesn't).
     timeBeginPeriod(1);
     std::printf("==============================================\n"
-                "  STORY-KOOP  -  connection test\n"
+                "  HM Co-op: connection test\n"
                 "  created by Jordan Rodrigues\n"
                 "==============================================\n\n");
 

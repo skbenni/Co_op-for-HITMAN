@@ -1,9 +1,9 @@
-Installiere für mich die Koop-Mod „Story-Koop" für HITMAN World of Assassination auf diesem Windows-PC. Arbeite die Schritte der Reihe nach ab und erkläre mir am Ende kurz auf Deutsch, was du gemacht hast.
+Installiere für mich die Koop-Mod „HM Co-op" für HITMAN World of Assassination auf diesem Windows-PC. Arbeite die Schritte der Reihe nach ab und erkläre mir am Ende kurz auf Deutsch, was du gemacht hast.
 
 Quelle (nur diese verwenden):
 - Projekt: https://github.com/skbenni/story-koop
-- Datei: https://github.com/skbenni/story-koop/releases/download/v0.15.0-story5/Story-Koop-0.15.0-story5.zip
-- SHA-256: f2b79d206b6b2b30ce9603f8d7ba90de29f2d18608904fc4362d6c814f17fe44
+- Datei: https://github.com/skbenni/story-koop/releases/download/v0.15.0-hm1/HM-Co-op-0.15.0-hm1.zip
+- SHA-256: 0339845c949539906f759509563d3fad985241a8fbe95801e373d2355bf27de1
 
 Schritte:
 1. Prüfe, ob HITMAN3.exe läuft. Wenn ja, bitte mich, das Spiel zu schließen, und warte. Beende es nicht selbst.
@@ -11,7 +11,7 @@ Schritte:
 3. Prüfe die Dateiversion von HITMAN3.exe. Erwartet wird 3.300.1. Bei einer anderen Version sag mir Bescheid und frag, bevor du weitermachst.
 4. Lade die ZIP-Datei in einen neuen, leeren Ordner in meinem Download-Ordner und vergleiche die SHA-256-Prüfsumme. Stimmt sie nicht, sofort abbrechen und nichts installieren.
 5. Entpacke sie dort und lies LIESMICH.txt.
-6. Sieh im Retail-Ordner des Spiels nach, ob es dort schon mods.ini, dinput8.dll, ZHMModSDK.dll oder einen Ordner mods gibt. Wenn ja, sichere diese Dateien zuerst in einen Ordner „Story-Koop-Sicherung" neben dem entpackten Ordner. Liegen dort andere Mods, nenne sie mir und frag, bevor du etwas überschreibst.
+6. Sieh im Retail-Ordner des Spiels nach, ob es dort schon mods.ini, dinput8.dll, ZHMModSDK.dll oder einen Ordner mods gibt. Wenn ja, sichere diese Dateien zuerst in einen Ordner „HM-Co-op-Sicherung" neben dem entpackten Ordner. Eine ältere Fassung heißt „Story-Koop" und hat dieselbe Datei mods\HitmanCoop.dll: Die darf nach der Sicherung ersetzt werden. Liegen dort andere Mods, nenne sie mir und frag, bevor du etwas überschreibst.
 7. Kopiere den INHALT des entpackten Ordners „Retail" in den Retail-Ordner des Spiels. Gab es schon eine mods.ini, ersetze sie nicht, sondern ergänze nur die Zeile [HitmanCoop], falls sie fehlt.
 8. Vergleiche danach jede kopierte Datei mit dem Original (außer einer ergänzten mods.ini).
 
@@ -21,4 +21,4 @@ Regeln:
 - Braucht das Kopieren Adminrechte, frag mich vorher.
 - Starte das Spiel nicht selbst.
 
-Erklär mir zum Schluss: wo die Mod liegt, wie ich sie wieder entferne und wie wir zusammen spielen (beide dieselbe Mission starten, F2 drücken, einer klickt HOST und lädt den anderen über INVITE ein, der andere nimmt an).
+Erklär mir zum Schluss: wo die Mod liegt, wie ich sie wieder entferne und wie wir zusammen spielen (beide dieselbe Mission starten, F2 drücken, einer klickt „Host" und lädt den anderen über „Invite" ein, der andere nimmt an).

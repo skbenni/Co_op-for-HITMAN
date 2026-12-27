@@ -310,8 +310,7 @@ private:
     void DrawWhatsNew();
     void DrawToasts();
     void DrawWindow(const coop::SessionStatus& p_Status, bool p_InMission, const std::optional<coop::RelayState>& p_Relay);
-    void DrawHeader(const coop::SessionStatus& p_Status, bool p_InMission);
-    void StatusLine(const coop::SessionStatus& p_Status, bool p_InMission, ImVec4& p_Colour, std::string& p_Text) const;
+    void DrawHeader(const coop::SessionStatus& p_Status);
     void DrawSteamFriends(bool p_Hosting);
     void DrawJoinBox();
     // The window key's name for messages ("F2").
@@ -350,7 +349,7 @@ private:
     // Render thread: the pause screen fading in and out, and what it said (kept while it fades).
     float m_PauseFx = 0.f;
     bool m_PauseWaiting = false;
-    std::string m_PauseTitle, m_PauseLine, m_PauseFoot;
+    std::string m_PauseTitle, m_PauseLine, m_PauseFoot, m_PausePartner;
     std::atomic<double> m_PausePreviewUntil { -1.0 }; // Settings' preview button, the test channel's "pausescreen"
     std::string m_StandInText;          // for diagnostics: the partner's stand-in, and why it isn't shown
     double m_StandInTextAt = -1.0;
@@ -366,7 +365,6 @@ private:
     int m_Page = 0;
     uint64_t m_PendingInvite = 0;
     bool m_PendingOverlayInvite = false;
-    bool m_FocusJoin = false;
     uint64_t m_ScratchId = 0;
     std::atomic<float> m_ViewWidth { 0.f };
     std::atomic<float> m_ViewHeight { 0.f };

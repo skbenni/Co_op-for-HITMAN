@@ -1,4 +1,4 @@
-// HITMAN Co-op by Jordan Rodrigues, changed version "Story-Koop". GPL-3.0 with additional terms, see LICENSE.
+// HITMAN Co-op by Jordan Rodrigues, changed version "HM Co-op". GPL-3.0 with additional terms, see LICENSE.
 #include "TestFramework.h"
 #include "coop/CoopSave.h"
 

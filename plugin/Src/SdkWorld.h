@@ -810,7 +810,7 @@ public:
     void SetBodyMoveMode(int p_Mode) { m_BodyMoveMode = p_Mode; }
     std::string DescribeVictims() const;
     // Test: puts our 47 that far behind the nearest standing NPC, facing the same way (ready to subdue).
-    std::string StepBehindNearestNpc(float p_Distance, bool p_Loneliest = false);
+    std::string StepBehindNearestNpc(float p_Distance, bool p_Loneliest = false, const std::string& p_Name = {});
     // 2 s of grace: a network gap must not hand the stand-in to its own AI (it walked off, then snapped back).
     bool PartnerPosed() const { return m_Now - m_RemotePoseTime < 2.0; }
     std::string DescribeActorAi() const;

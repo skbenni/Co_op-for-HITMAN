@@ -29,10 +29,8 @@
 #include "UiKit.h"
 
 namespace {
-    const ImVec4 c_Red(0.86f, 0.08f, 0.14f, 1.f);
-    const ImVec4 c_Gold(1.f, 0.78f, 0.25f, 1.f);
-    const ImVec4 c_Chat(0.45f, 0.8f, 1.f, 1.f);
-    const ImVec4 c_White(1.f, 1.f, 1.f, 1.f);
+    using Kit::c_Gold;
+    using Kit::c_Red;
 
     // Good and bad news: green and red, or blue and orange for colour-blind players.
     struct Palette {
@@ -73,46 +71,6 @@ namespace {
         p_Out = ImVec2(s_Centre.x - (s_View->Pos.x + s_Screen.x - s_Centre.x), s_Centre.y - (s_View->Pos.y + s_Screen.y - s_Centre.y));
         p_OnScreen = false;
         return true;
-    }
-
-    // Lines of at most p_Width, broken between words (a word longer than a line is broken between
-    // letters). ImGui's own wrapping split words in the notification cards.
-    std::vector<std::string> WrapWords(ImFont* p_Font, float p_Size, const std::string& p_Text, float p_Width) {
-        std::vector<std::string> s_Lines;
-        std::string s_Line;
-        size_t i = 0;
-        const auto Width = [&](const std::string& t) { return p_Font->CalcTextSizeA(p_Size, FLT_MAX, 0.f, t.c_str()).x; };
-
-        while (i < p_Text.size()) {
-            const size_t s_End = std::min(p_Text.find(' ', i), p_Text.size());
-            std::string s_Word = p_Text.substr(i, s_End - i);
-            i = s_End + 1;
-            const std::string s_Try = s_Line.empty() ? s_Word : s_Line + " " + s_Word;
-
-            if (Width(s_Try) <= p_Width) {
-                s_Line = s_Try;
-                continue;
-            }
-
-            if (!s_Line.empty())
-                s_Lines.push_back(s_Line);
-
-            // A word wider than a whole line: as much of it as fits, then the rest.
-            while (Width(s_Word) > p_Width && s_Word.size() > 1) {
-                size_t n = s_Word.size() - 1;
-                while (n > 1 && Width(s_Word.substr(0, n)) > p_Width)
-                    --n;
-                s_Lines.push_back(s_Word.substr(0, n));
-                s_Word = s_Word.substr(n);
-            }
-
-            s_Line = s_Word;
-        }
-
-        if (!s_Line.empty())
-            s_Lines.push_back(s_Line);
-
-        return s_Lines;
     }
 
     // The partner's silhouette while our Instinct is held: every limb of their stand-in in soft
@@ -249,7 +207,10 @@ namespace {
         p_List->AddLine(s_A, s_Tip, p_Colour, 2.f * p_Scale);
         p_List->AddLine(s_Tip, s_B, p_Colour, 2.f * p_Scale);
         p_List->AddCircleFilled(ImVec2(s_At.x - s_Dir.x * s_Size * 0.9f, s_At.y - s_Dir.y * s_Size * 0.9f), 1.7f * p_Scale, p_Colour, 12);
-        TextShadowed(p_List, ImVec2(s_At.x - s_Dir.x * 24.f * p_Scale, s_At.y - s_Dir.y * 24.f * p_Scale + 6.f), p_Colour, p_Text, p_Scale * 0.7f);
+        // The label clear of the chevron, whichever way it points: further in by half its own size.
+        const ImVec2 s_Label = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize() * p_Scale * 0.7f, FLT_MAX, 0.f, p_Text.c_str());
+        const float s_In = 18.f * p_Scale + std::fabs(s_Dir.x) * s_Label.x * 0.5f + std::fabs(s_Dir.y) * s_Label.y * 0.5f;
+        TextShadowed(p_List, ImVec2(s_At.x - s_Dir.x * s_In, s_At.y - s_Dir.y * s_In + s_Label.y * 0.5f), p_Colour, p_Text, p_Scale * 0.7f);
     }
 
     // The partner's colour: theirs (or gold) while calm, orange when NPCs are wary of them, red when it's serious.
@@ -263,7 +224,7 @@ namespace {
             return IM_COL32(255, 150, 50, p_Alpha);
 
         const uint32_t s_Picked = p_Status.peerStateKnown ? p_Status.peerState.colour : 0;
-        return s_Picked ? FromRgb(s_Picked, p_Alpha) : IM_COL32(181, 123, 255, p_Alpha); // purple, as their Instinct glow
+        return s_Picked ? FromRgb(s_Picked, p_Alpha) : WithAlpha(Kit::Col(Kit::c_Partner), p_Alpha); // purple, as their Instinct glow
     }
 
     // The game menu named by a player's status (EGameUIMenu + 1), or "".
@@ -274,11 +235,6 @@ namespace {
     // Signal icons, over the partner's head.
     constexpr const char* c_SignalIcons[Signal_Count] = { ICON_MD_THUMB_UP, ICON_MD_PAN_TOOL, ICON_MD_SOS, ICON_MD_VISIBILITY };
 
-    // A big button the width of its column.
-    bool WideButton(const char* p_Label, float p_Height = 0.f) {
-        return ImGui::Button(p_Label, ImVec2(ImGui::GetContentRegionAvail().x, p_Height));
-    }
-
     void HelpMarker(const char* p_Text) {
         Kit::SameLineIfFits(ImGui::CalcTextSize(ICON_MD_HELP_OUTLINE).x);
         ImGui::TextDisabled(ICON_MD_HELP_OUTLINE);
@@ -287,8 +243,48 @@ namespace {
             ImGui::SetTooltip("%s", p_Text);
     }
 
-    // A section of a page: the kit's heading (small spaced capitals and a hairline), as on Play.
-    void SectionTitle(const char* p_Text) { Kit::Heading(p_Text); }
+    // A hotkey as it is written on the keyboard: "Num 0" for NUMPAD0, "Num +" for ADD.
+    std::string KeyLabel(Hotkeys::Action p_Action) {
+        std::string s_Name = Hotkeys::Name(Hotkeys::Get(p_Action));
+        static constexpr std::pair<const char*, const char*> c_Labels[] = { { "NUMPAD", "Num " }, { "DECIMAL", "Num ," }, { "ADD", "Num +" },
+            { "SUBTRACT", "Num -" }, { "MULTIPLY", "Num *" }, { "DIVIDE", "Num /" }, { "MIDDLE", "Middle mouse" } };
+
+        for (const auto& [s_From, s_To] : c_Labels)
+            if (const size_t s_At = s_Name.find(s_From); s_At != std::string::npos)
+                return s_Name.replace(s_At, std::strlen(s_From), s_To);
+
+        return s_Name;
+    }
+
+    // How we are connected, for the line between the two names.
+    Kit::Link LinkOf(const coop::SessionStatus& p_Status) {
+        switch (p_Status.state) {
+            case coop::SessionState::Listening:
+            case coop::SessionState::Connecting: return Kit::Link::Waiting;
+            case coop::SessionState::Connected: return p_Status.synced ? Kit::Link::Together : Kit::Link::Apart;
+            default: return Kit::Link::None;
+        }
+    }
+
+    // One of the overlay's own small windows (HUD, summary, what's new): the kit's panel, never in
+    // the way of the mouse. End with EndPanel.
+    bool BeginPanel(const char* p_Id, float p_Alpha) {
+        Kit::PushTheme();
+        // The mod loader fades every window while its own menu is closed: these are read exactly then.
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.f);
+        ImGui::SetNextWindowBgAlpha(p_Alpha);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.f, 10.f));
+        const bool s_Open = ImGui::Begin(p_Id, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::PopStyleVar();
+        return s_Open;
+    }
+
+    void EndPanel() {
+        ImGui::End();
+        ImGui::PopStyleVar();
+        Kit::PopTheme();
+    }
 }
 
 std::string HitmanCoop::Hide(const std::string& p_Secret) const {
@@ -359,7 +355,7 @@ void HitmanCoop::DrawOverlay(const SdkWorld::Overlay& p_Overlay, const coop::Ses
                 const float s_Size = (3.5f + 5.f * s_Pulse) * s_Scale;
 
                 // A slim chevron over their head that breathes, a dot with a soft ring that opens
-                // out every few seconds, and above it their name in fine spaced capitals with how
+                // out every few seconds, and above it their name with how
                 // far they are (and a floor up or down) under it.
                 const float s_T = static_cast<float>(Now());
                 const float s_Bob = std::sin(s_T * 2.2f) * 1.6f * s_Scale;
@@ -380,7 +376,7 @@ void HitmanCoop::DrawOverlay(const SdkWorld::Overlay& p_Overlay, const coop::Ses
                 s_List->AddCircle(s_Dot, (2.f + 10.f * s_Ring) * s_Scale, PartnerColour(p_Status, static_cast<int>(static_cast<float>(s_Alpha) * 0.55f * (1.f - s_Ring))), 24, 1.f);
 
                 const float s_Base = ImGui::GetStyle().FontSizeBase * s_Scale;
-                const std::string s_Name = Kit::Upper(p_Status.peerName);
+                const std::string& s_Name = p_Status.peerName;
                 std::string s_Info = Dist(p_Overlay.partnerDistance);
 
                 if (p_Overlay.partnerHeight > 2.5f)
@@ -389,22 +385,21 @@ void HitmanCoop::DrawOverlay(const SdkWorld::Overlay& p_Overlay, const coop::Ses
                     s_Info += "  " ICON_MD_ARROW_DOWNWARD " " + Dist(-p_Overlay.partnerHeight);
 
                 if (p_Status.peerStateKnown && (p_Status.peerState.flags & coop::PlayerFlag_Trespassing))
-                    s_Info += "  TRESPASSING";
+                    s_Info += "  trespassing";
 
                 if (p_Status.peerStateKnown && (p_Status.peerState.flags & coop::PlayerFlag_Away))
-                    s_Info += "  AWAY";
+                    s_Info += "  away";
 
-                ImFont* s_NameFont = Kit::Font(Kit::Weight::Medium);
-                ImFont* s_InfoFont = Kit::Font(Kit::Weight::Light);
-                const float s_NameSize = s_Base * 0.7f;
-                const float s_InfoSize = s_Base * 0.6f;
-                const float s_Spacing = 2.f * s_Scale;
-                const float s_NameW = Kit::SpacedWidth(s_NameFont, s_NameSize, s_Name, s_Spacing);
+                ImFont* s_NameFont = Kit::Font(Kit::Weight::Bold);
+                ImFont* s_InfoFont = Kit::Font(Kit::Weight::Medium);
+                const float s_NameSize = s_Base * 0.8f;
+                const float s_InfoSize = s_Base * 0.68f;
+                const float s_NameW = s_NameFont->CalcTextSizeA(s_NameSize, FLT_MAX, 0.f, s_Name.c_str()).x;
                 const float s_InfoW = s_InfoFont->CalcTextSizeA(s_InfoSize, FLT_MAX, 0.f, s_Info.c_str()).x;
                 const float s_InfoY = s_Dot.y - 9.f * s_Scale - s_InfoSize;
                 const float s_NameY = s_InfoY - 2.f * s_Scale - s_NameSize;
-                Kit::SpacedText(s_List, s_NameFont, s_NameSize, ImVec2(s_At.x - s_NameW * 0.5f + 1.f, s_NameY + 1.f), s_Shadow, s_Name, s_Spacing);
-                Kit::SpacedText(s_List, s_NameFont, s_NameSize, ImVec2(s_At.x - s_NameW * 0.5f, s_NameY), s_Colour, s_Name, s_Spacing);
+                s_List->AddText(s_NameFont, s_NameSize, ImVec2(s_At.x - s_NameW * 0.5f + 1.f, s_NameY + 1.f), s_Shadow, s_Name.c_str());
+                s_List->AddText(s_NameFont, s_NameSize, ImVec2(s_At.x - s_NameW * 0.5f, s_NameY), s_Colour, s_Name.c_str());
                 s_List->AddText(s_InfoFont, s_InfoSize, ImVec2(s_At.x - s_InfoW * 0.5f + 1.f, s_InfoY + 1.f), s_Shadow, s_Info.c_str());
                 s_List->AddText(s_InfoFont, s_InfoSize, ImVec2(s_At.x - s_InfoW * 0.5f, s_InfoY), Kit::Col(Kit::c_Paper, s_A * 0.8f), s_Info.c_str());
                 float s_Above = s_NameY - 3.f * s_Scale;
@@ -448,7 +443,7 @@ void HitmanCoop::DrawOverlay(const SdkWorld::Overlay& p_Overlay, const coop::Ses
         const int s_Alpha = static_cast<int>(255.f * std::clamp(s_Left / 3.f, 0.f, 1.f));
         const ImU32 s_Colour = s_Mark.danger ? WithAlpha(s_Palette.danger, s_Alpha) : s_Mark.ours ? FromRgb(s_Ours ? s_Ours : 0x6EC8FF, s_Alpha) :
             PartnerColour(p_Status, s_Alpha);
-        const std::string s_Text = std::string(s_Mark.danger ? "DANGER: " : s_Mark.target ? "TARGET: " : "") + s_Mark.label + "  " + Dist(s_Mark.distance);
+        const std::string s_Text = std::string(s_Mark.danger ? "Danger: " : s_Mark.target ? "Target: " : "") + s_Mark.label + "  " + Dist(s_Mark.distance);
 
         if (!s_OnScreen) {
             EdgeArrow(s_List, s_At, s_Colour, s_Text, s_Scale);
@@ -497,15 +492,15 @@ void HitmanCoop::DrawRadar(const SdkWorld::Overlay& p_Overlay, const coop::Sessi
 
     ImDrawList* s_List = ImGui::GetBackgroundDrawList();
     const int s_Bg = static_cast<int>(255.f * std::clamp(m_HudOpacity + 0.1f, 0.f, 1.f));
-    // A quiet disc: dark glass, a hairline rim, a faint half-range ring, and a small red tick ahead.
-    s_List->AddCircleFilled(s_Centre, s_Radius, IM_COL32(6, 6, 8, s_Bg * 3 / 5), 64);
+    // A quiet disc: slate glass, a hairline rim, a faint half-range ring, and a small tick ahead.
+    s_List->AddCircleFilled(s_Centre, s_Radius, WithAlpha(Kit::Col(Kit::c_Night), s_Bg * 4 / 5), 64);
     s_List->AddCircle(s_Centre, s_Radius, IM_COL32(255, 255, 255, 55), 64, 1.f);
     s_List->AddCircle(s_Centre, s_Radius * 0.5f, IM_COL32(255, 255, 255, 22), 48, 1.f);
-    s_List->AddLine(ImVec2(s_Centre.x, s_Centre.y - s_Radius), ImVec2(s_Centre.x, s_Centre.y - s_Radius + 5.f * m_HudScale), IM_COL32(227, 13, 26, 220), 2.f);
+    s_List->AddLine(ImVec2(s_Centre.x, s_Centre.y - s_Radius), ImVec2(s_Centre.x, s_Centre.y - s_Radius + 5.f * m_HudScale), IM_COL32(255, 255, 255, 200), 2.f);
     // Our 47: a small chevron pointing the way we look.
     const float s_Me = 3.5f * m_HudScale;
     s_List->AddTriangleFilled(ImVec2(s_Centre.x, s_Centre.y - s_Me * 1.4f), ImVec2(s_Centre.x - s_Me, s_Centre.y + s_Me),
-        ImVec2(s_Centre.x + s_Me, s_Centre.y + s_Me), IM_COL32(255, 255, 255, 210));
+        ImVec2(s_Centre.x + s_Me, s_Centre.y + s_Me), Kit::Col(Kit::c_You));
 
     char s_RangeText[24];
     std::snprintf(s_RangeText, sizeof(s_RangeText), m_Feet ? "%.0f ft" : "%.0f m", m_Feet ? s_Range * 3.28084f : s_Range);
@@ -513,7 +508,7 @@ void HitmanCoop::DrawRadar(const SdkWorld::Overlay& p_Overlay, const coop::Sessi
         const float s_Fs = ImGui::GetStyle().FontSizeBase * m_HudScale * 0.62f;
         ImFont* s_Font = Kit::Font(Kit::Weight::Medium);
         const float s_W = s_Font->CalcTextSizeA(s_Fs, FLT_MAX, 0.f, s_RangeText).x;
-        s_List->AddText(s_Font, s_Fs, ImVec2(s_Centre.x - s_W * 0.5f, s_Centre.y + s_Radius - s_Fs - 4.f), IM_COL32(255, 255, 255, 70), s_RangeText);
+        s_List->AddText(s_Font, s_Fs, ImVec2(s_Centre.x - s_W * 0.5f, s_Centre.y + s_Radius - s_Fs - 4.f), IM_COL32(255, 255, 255, 150), s_RangeText);
     }
 
     const auto Plot = [&](const coop::Vec3& p_At, ImU32 p_Colour, float p_Size, int p_Shape) {
@@ -582,7 +577,7 @@ void HitmanCoop::DrawCompass(const SdkWorld::Overlay& p_Overlay, const coop::Ses
     const ImVec2 s_Min(s_View->Pos.x + (s_View->Size.x - s_Width) * 0.5f, s_View->Pos.y + 14.f);
     const ImVec2 s_Max(s_Min.x + s_Width, s_Min.y + s_Height);
     ImDrawList* s_List = ImGui::GetBackgroundDrawList();
-    s_List->AddRectFilled(s_Min, s_Max, IM_COL32(10, 10, 10, static_cast<int>(255.f * m_HudOpacity)), 4.f);
+    s_List->AddRectFilled(s_Min, s_Max, WithAlpha(Kit::Col(Kit::c_Night), static_cast<int>(255.f * m_HudOpacity)), s_Height * 0.5f);
     s_List->AddLine(ImVec2((s_Min.x + s_Max.x) * 0.5f, s_Min.y), ImVec2((s_Min.x + s_Max.x) * 0.5f, s_Max.y), IM_COL32(255, 255, 255, 120), 1.f);
 
     // Bearing, -90 to 90 degrees across the strip; behind us held at its ends.
@@ -629,73 +624,9 @@ void HitmanCoop::DrawCountdown() {
 }
 
 // ---- The pause screen ---------------------------------------------------------------------------
-// While the partner's menu holds our game (or the mission waits for them to load in): the screen
-// dimmed inside a red border, and a title card the way HITMAN titles its own screens (heavy
-// capitals spaced out, a red rule, a quieter line under it). It fades in and out, so the stop
-// isn't a bare freeze.
-namespace {
-    // One UTF-8 character from p_At: its end.
-    size_t NextChar(const std::string& p_Text, size_t p_At) {
-        size_t s_End = p_At + 1;
-
-        while (s_End < p_Text.size() && (static_cast<unsigned char>(p_Text[s_End]) & 0xC0) == 0x80)
-            ++s_End;
-
-        return s_End;
-    }
-
-    float SpacedWidth(ImFont* p_Font, float p_Size, const std::string& p_Text, float p_Spacing) {
-        float s_Width = 0.f;
-        int s_Chars = 0;
-
-        for (size_t i = 0; i < p_Text.size();) {
-            const size_t j = NextChar(p_Text, i);
-            s_Width += p_Font->CalcTextSizeA(p_Size, FLT_MAX, 0.f, p_Text.data() + i, p_Text.data() + j).x;
-            ++s_Chars;
-            i = j;
-        }
-
-        return s_Chars > 1 ? s_Width + p_Spacing * static_cast<float>(s_Chars - 1) : s_Width;
-    }
-
-    // Letters p_Spacing apart, centred on p_CentreX, a soft shadow under them.
-    void SpacedText(ImDrawList* p_List, ImFont* p_Font, float p_Size, float p_CentreX, float p_Y, ImU32 p_Colour, const std::string& p_Text,
-        float p_Spacing, int p_ShadowAlpha) {
-        float s_X = p_CentreX - SpacedWidth(p_Font, p_Size, p_Text, p_Spacing) * 0.5f;
-        const float s_Drop = std::max(1.f, p_Size * 0.04f);
-
-        for (size_t i = 0; i < p_Text.size();) {
-            const size_t j = NextChar(p_Text, i);
-            const char* s_A = p_Text.data() + i;
-            const char* s_B = p_Text.data() + j;
-
-            if (p_ShadowAlpha > 0)
-                p_List->AddText(p_Font, p_Size, ImVec2(s_X + s_Drop, p_Y + s_Drop), IM_COL32(0, 0, 0, p_ShadowAlpha), s_A, s_B);
-
-            p_List->AddText(p_Font, p_Size, ImVec2(s_X, p_Y), p_Colour, s_A, s_B);
-            s_X += p_Font->CalcTextSizeA(p_Size, FLT_MAX, 0.f, s_A, s_B).x + p_Spacing;
-            i = j;
-        }
-    }
-
-    std::string Upper(std::string p_Text) {
-        for (char& c : p_Text)
-            if (c >= 'a' && c <= 'z')
-                c = static_cast<char>(c - 'a' + 'A');
-
-        return p_Text;
-    }
-
-    float EaseOut(float t) {
-        t = std::clamp(t, 0.f, 1.f);
-        return 1.f - (1.f - t) * (1.f - t) * (1.f - t);
-    }
-
-    // HITMAN's red.
-    constexpr int c_PauseR = 210, c_PauseG = 8, c_PauseB = 28;
-    ImU32 PauseRed(float p_Alpha) { return IM_COL32(c_PauseR, c_PauseG, c_PauseB, static_cast<int>(std::clamp(p_Alpha, 0.f, 1.f) * 255.f)); }
-}
-
+// While the partner's menu holds our game (or the mission waits for them to load in): the game
+// dimmed, the two names with the line between them, and what is being waited for. It fades in and
+// out, so the stop isn't a bare freeze.
 void HitmanCoop::DrawPauseScreen(const coop::SessionStatus& p_Status) {
     bool s_Held, s_Waiting, s_OwnMenu;
     double s_For, s_Left, s_WaitLeft;
@@ -728,18 +659,19 @@ void HitmanCoop::DrawPauseScreen(const coop::SessionStatus& p_Status) {
     // What it says, kept while it fades out.
     if (s_Want) {
         const int s_Menu = p_Status.peerStateKnown ? p_Status.peerState.menu : 0;
-        const std::string s_Name = Upper(s_Preview || p_Status.peerName.empty() ? std::string("your partner") : p_Status.peerName);
+        const std::string s_Name = s_Preview || p_Status.peerName.empty() ? std::string("Your partner") : p_Status.peerName;
+        m_PausePartner = s_Name;
         m_PauseWaiting = !s_Held && s_Waiting;
 
         if (m_PauseWaiting) {
-            m_PauseTitle = "MISSION ON HOLD";
-            m_PauseLine = "WAITING FOR " + s_Name + " TO LOAD IN";
-            m_PauseFoot = "Starting without them in " + Clock(std::max(0.0, s_WaitLeft));
+            m_PauseTitle = "Waiting to start";
+            m_PauseLine = s_Name + " is still loading";
+            m_PauseFoot = "Starts without them in " + Clock(std::max(0.0, s_WaitLeft));
         }
         else {
-            m_PauseTitle = "GAME PAUSED";
-            m_PauseLine = s_Name + " IS IN " + Upper(s_Menu > 0 ? MenuName(s_Menu) : "the pause menu");
-            m_PauseFoot = "Paused " + Clock(std::max(0.0, s_For)) + "   |   Your game resumes when they close it" +
+            m_PauseTitle = "Game paused";
+            m_PauseLine = s_Name + " is in " + (s_Menu > 0 ? MenuName(s_Menu) : "the pause menu");
+            m_PauseFoot = "Paused for " + Clock(std::max(0.0, s_For)) + ". It goes on when they close it" +
                 (s_Left < 60.0 ? ", or in " + Clock(std::max(0.0, s_Left)) : std::string());
         }
     }
@@ -750,104 +682,34 @@ void HitmanCoop::DrawPauseScreen(const coop::SessionStatus& p_Status) {
     if (m_PauseFx <= 0.f)
         return;
 
-    const float s_Fx = EaseOut(m_PauseFx);
+    const float s_Fx = 1.f - std::pow(1.f - m_PauseFx, 3.f);
     const ImGuiViewport* s_View = ImGui::GetMainViewport();
     const ImVec2 s_Min = s_View->Pos;
     const ImVec2 s_Max(s_View->Pos.x + s_View->Size.x, s_View->Pos.y + s_View->Size.y);
-    const float s_W = s_View->Size.x, s_H = s_View->Size.y;
-    const float s_Scale = std::max(0.5f, s_H / 1080.f);
+    // Sized by the height, and never wider than a narrow window has room for.
+    const float s_Scale = std::max(0.6f, std::min(s_View->Size.y / 1080.f, s_View->Size.x / 1000.f));
+    const float s_Room = s_View->Size.x - 80.f;
     ImDrawList* s_List = ImGui::GetBackgroundDrawList();
+    s_List->AddRectFilled(s_Min, s_Max, Kit::Col(Kit::c_Night, 0.55f * s_Fx));
 
-    // The game dimmed, a little more towards the middle band where the card sits.
-    s_List->AddRectFilled(s_Min, s_Max, IM_COL32(0, 0, 0, static_cast<int>(95.f * s_Fx)));
-    const float s_BandTop = s_Min.y + s_H * 0.30f, s_BandBottom = s_Min.y + s_H * 0.64f, s_BandMid = (s_BandTop + s_BandBottom) * 0.5f;
-    const ImU32 s_Clear = IM_COL32(0, 0, 0, 0), s_Band = IM_COL32(0, 0, 0, static_cast<int>(120.f * s_Fx));
-    s_List->AddRectFilledMultiColor(ImVec2(s_Min.x, s_BandTop), ImVec2(s_Max.x, s_BandMid), s_Clear, s_Clear, s_Band, s_Band);
-    s_List->AddRectFilledMultiColor(ImVec2(s_Min.x, s_BandMid), ImVec2(s_Max.x, s_BandBottom), s_Band, s_Band, s_Clear, s_Clear);
+    float s_Y = s_Min.y + s_View->Size.y * 0.36f + (1.f - s_Fx) * 14.f * s_Scale;
+    const auto Line = [&](Kit::Weight p_Weight, float p_Size, const ImVec4& p_Colour, const std::string& p_Text) {
+        ImFont* s_Font = Kit::Font(p_Weight);
+        const std::string s_Shown = Kit::Fit(s_Font, p_Size, p_Text, s_Room);
+        const float s_Width = s_Font->CalcTextSizeA(p_Size, FLT_MAX, 0.f, s_Shown.c_str()).x;
+        s_List->AddText(s_Font, p_Size, ImVec2(s_Min.x + (s_View->Size.x - s_Width) * 0.5f, s_Y), Kit::Col(p_Colour, s_Fx), s_Shown.c_str());
+    };
 
-    // The red border: a glow from each edge inwards, breathing slowly, and a hairline on the edge.
-    const float s_Breath = 0.88f + 0.12f * std::sin(static_cast<float>(s_Now) * 2.2f);
-    const float s_Edge = 0.55f * s_Fx * s_Breath;
-    const float s_Depth = std::min(s_W, s_H) * 0.14f;
-    const ImU32 s_Red = PauseRed(s_Edge), s_Fade = PauseRed(0.f);
-    s_List->AddRectFilledMultiColor(s_Min, ImVec2(s_Max.x, s_Min.y + s_Depth), s_Red, s_Red, s_Fade, s_Fade);
-    s_List->AddRectFilledMultiColor(ImVec2(s_Min.x, s_Max.y - s_Depth), s_Max, s_Fade, s_Fade, s_Red, s_Red);
-    s_List->AddRectFilledMultiColor(s_Min, ImVec2(s_Min.x + s_Depth, s_Max.y), s_Red, s_Fade, s_Fade, s_Red);
-    s_List->AddRectFilledMultiColor(ImVec2(s_Max.x - s_Depth, s_Min.y), s_Max, s_Fade, s_Red, s_Red, s_Fade);
-    // (a tighter, stronger glow right at the edge)
-    const float s_Tight = s_Depth * 0.18f;
-    const ImU32 s_Hot = PauseRed(0.55f * s_Fx);
-    s_List->AddRectFilledMultiColor(s_Min, ImVec2(s_Max.x, s_Min.y + s_Tight), s_Hot, s_Hot, s_Fade, s_Fade);
-    s_List->AddRectFilledMultiColor(ImVec2(s_Min.x, s_Max.y - s_Tight), s_Max, s_Fade, s_Fade, s_Hot, s_Hot);
-    s_List->AddRectFilledMultiColor(s_Min, ImVec2(s_Min.x + s_Tight, s_Max.y), s_Hot, s_Fade, s_Fade, s_Hot);
-    s_List->AddRectFilledMultiColor(ImVec2(s_Max.x - s_Tight, s_Min.y), s_Max, s_Fade, s_Hot, s_Hot, s_Fade);
-    s_List->AddRect(ImVec2(s_Min.x + 1.f, s_Min.y + 1.f), ImVec2(s_Max.x - 1.f, s_Max.y - 1.f), PauseRed(0.9f * s_Fx), 0.f, 0, 3.f * s_Scale);
-
-    // The card, rising a little into place as it appears.
-    ImFont* s_Black = SDK()->GetImGuiBlackFont();
-    ImFont* s_Bold = SDK()->GetImGuiBoldFont();
-    ImFont* s_Regular = SDK()->GetImGuiRegularFont();
-
-    if (!s_Black || !s_Bold || !s_Regular)
-        s_Black = s_Bold = s_Regular = ImGui::GetFont();
-
-    const float s_Cx = s_Min.x + s_W * 0.5f;
-    float s_Y = s_Min.y + s_H * 0.36f + (1.f - s_Fx) * 18.f * s_Scale;
-    const int s_TextAlpha = static_cast<int>(255.f * s_Fx);
-    const int s_Shadow = static_cast<int>(150.f * s_Fx);
-
-    // "CO-OP" over it, small and red, with the pause mark (or the hourglass's sand) beside it.
-    const float s_TagSize = 19.f * s_Scale;
-    const std::string s_Tag = "HITMAN  CO-OP";
-    const float s_TagSpacing = s_TagSize * 0.32f;
-    const float s_TagWidth = SpacedWidth(s_Bold, s_TagSize, s_Tag, s_TagSpacing);
-    SpacedText(s_List, s_Bold, s_TagSize, s_Cx, s_Y, PauseRed(s_Fx), s_Tag, s_TagSpacing, s_Shadow);
-    {
-        const float s_BarH = s_TagSize * 0.9f, s_BarW = s_TagSize * 0.22f;
-        const float s_X = s_Cx - s_TagWidth * 0.5f - s_TagSize * 1.1f;
-
-        if (m_PauseWaiting) {
-            const float s_Spin = static_cast<float>(std::fmod(s_Now, 1.2) / 1.2);
-            s_List->AddCircle(ImVec2(s_X + s_BarW, s_Y + s_TagSize * 0.52f), s_BarH * 0.45f, PauseRed(0.35f * s_Fx), 24, 2.f * s_Scale);
-            s_List->PathArcTo(ImVec2(s_X + s_BarW, s_Y + s_TagSize * 0.52f), s_BarH * 0.45f, s_Spin * 6.2832f, s_Spin * 6.2832f + 1.6f, 12);
-            s_List->PathStroke(PauseRed(s_Fx), 0, 2.f * s_Scale);
-        }
-        else {
-            s_List->AddRectFilled(ImVec2(s_X, s_Y + s_TagSize * 0.08f), ImVec2(s_X + s_BarW, s_Y + s_TagSize * 0.08f + s_BarH), PauseRed(s_Fx));
-            s_List->AddRectFilled(ImVec2(s_X + s_BarW * 1.9f, s_Y + s_TagSize * 0.08f), ImVec2(s_X + s_BarW * 2.9f, s_Y + s_TagSize * 0.08f + s_BarH),
-                PauseRed(s_Fx));
-        }
-    }
-
-    s_Y += s_TagSize * 1.7f;
-
-    // The title: heavy capitals, their spacing closing in as it appears.
-    const float s_TitleSize = 78.f * s_Scale;
-    const float s_TitleSpacing = s_TitleSize * (0.06f + 0.10f * (1.f - s_Fx));
-    const float s_TitleWidth = SpacedWidth(s_Black, s_TitleSize, m_PauseTitle, s_TitleSpacing);
-    SpacedText(s_List, s_Black, s_TitleSize, s_Cx, s_Y, IM_COL32(255, 255, 255, s_TextAlpha), m_PauseTitle, s_TitleSpacing, s_Shadow);
-    s_Y += s_TitleSize * 1.12f;
-
-    // The red rule under it, drawn out from the middle, fading at its ends.
-    {
-        const float s_Half = std::max(s_TitleWidth * 0.5f, 220.f * s_Scale) * s_Fx;
-        const float s_Th = 3.f * s_Scale;
-        const ImU32 s_Solid = PauseRed(s_Fx);
-        s_List->AddRectFilledMultiColor(ImVec2(s_Cx - s_Half, s_Y), ImVec2(s_Cx, s_Y + s_Th), s_Fade, s_Solid, s_Solid, s_Fade);
-        s_List->AddRectFilledMultiColor(ImVec2(s_Cx, s_Y), ImVec2(s_Cx + s_Half, s_Y + s_Th), s_Solid, s_Fade, s_Fade, s_Solid);
-    }
-
-    s_Y += 22.f * s_Scale;
-
-    // Who, and where they are.
-    const float s_LineSize = 25.f * s_Scale;
-    SpacedText(s_List, s_Bold, s_LineSize, s_Cx, s_Y, IM_COL32(235, 235, 235, s_TextAlpha), m_PauseLine, s_LineSize * 0.16f, s_Shadow);
-    s_Y += s_LineSize * 1.9f;
-
-    // The time, quietly.
-    const float s_FootSize = 17.f * s_Scale;
-    SpacedText(s_List, s_Regular, s_FootSize, s_Cx, s_Y, IM_COL32(200, 200, 200, static_cast<int>(200.f * s_Fx)), m_PauseFoot, s_FootSize * 0.04f,
-        s_Shadow);
+    const float s_PairSize = 24.f * s_Scale;
+    const Kit::Link s_Link = m_PauseWaiting ? Kit::Link::Waiting : Kit::Link::Together;
+    const float s_PairWidth = Kit::Pair(nullptr, {}, s_PairSize, s_Room, s_Link, "You", m_PausePartner);
+    Kit::Pair(s_List, ImVec2(s_Min.x + (s_View->Size.x - s_PairWidth) * 0.5f, s_Y), s_PairSize, s_Room, s_Link, "You", m_PausePartner, s_Fx);
+    s_Y += 54.f * s_Scale;
+    Line(Kit::Weight::Bold, 60.f * s_Scale, Kit::c_Paper, m_PauseTitle);
+    s_Y += 78.f * s_Scale;
+    Line(Kit::Weight::Medium, 27.f * s_Scale, Kit::c_Paper, m_PauseLine);
+    s_Y += 42.f * s_Scale;
+    Line(Kit::Weight::Regular, 20.f * s_Scale, Kit::c_Muted, m_PauseFoot);
 }
 
 // The mission's end: both players side by side, for half a minute.
@@ -872,21 +734,18 @@ void HitmanCoop::DrawWhatsNew() {
     const ImGuiViewport* s_View = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(ImVec2(s_View->Pos.x + s_View->Size.x * 0.5f, s_View->Pos.y + 60.f), ImGuiCond_Always, ImVec2(0.5f, 0.f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(0.f, 0.f), ImVec2(std::min(640.f * m_HudScale, s_View->Size.x - 40.f), s_View->Size.y * 0.6f));
-    ImGui::SetNextWindowBgAlpha(0.85f);
 
-    if (ImGui::Begin("##HitmanCoopWhatsNew", nullptr,
-            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
-            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings)) {
+    if (BeginPanel("##HitmanCoopWhatsNew", 0.92f)) {
         ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * m_HudScale);
-        ImGui::TextColored(c_Red, ICON_MD_SYSTEM_UPDATE " STORY-KOOP UPDATED TO %s", c_ModVersion);
+        ImGui::TextColored(Kit::c_You, ICON_MD_SYSTEM_UPDATE " HM Co-op updated to %s", c_ModVersion);
         ImGui::PushTextWrapPos(std::min(620.f * m_HudScale, s_View->Size.x - 60.f));
         ImGui::TextUnformatted(s_Notes.c_str());
         ImGui::PopTextWrapPos();
-        ImGui::TextDisabled("Also in CO-OP > About.");
+        ImGui::TextDisabled("Also in HM Co-op, on the About page.");
         ImGui::PopFont();
     }
 
-    ImGui::End();
+    EndPanel();
 }
 
 void HitmanCoop::DrawSummary() {
@@ -902,13 +761,12 @@ void HitmanCoop::DrawSummary() {
 
     const ImGuiViewport* s_View = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(ImVec2(s_View->Pos.x + s_View->Size.x * 0.5f, s_View->Pos.y + 60.f), ImGuiCond_Always, ImVec2(0.5f, 0.f));
-    ImGui::SetNextWindowBgAlpha(0.8f);
 
-    if (ImGui::Begin("##HitmanCoopSummary", nullptr,
-            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
-            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings)) {
+    if (BeginPanel("##HitmanCoopSummary", 0.92f)) {
         ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * m_HudScale);
-        ImGui::TextColored(c_Red, ICON_MD_FLAG " MISSION COMPLETE");
+        ImGui::PushFont(Kit::Font(Kit::Weight::Bold), ImGui::GetStyle().FontSizeBase * 1.2f);
+        ImGui::TextUnformatted("Mission complete");
+        ImGui::PopFont();
         ImGui::SameLine();
         ImGui::TextDisabled("in %s", Clock(s_Summary.seconds).c_str());
 
@@ -953,7 +811,7 @@ void HitmanCoop::DrawSummary() {
         ImGui::PopFont();
     }
 
-    ImGui::End();
+    EndPanel();
 }
 
 void HitmanCoop::DrawHud(const coop::SessionStatus& p_Status, bool p_InMission, const SdkWorld::Overlay& p_Overlay, bool p_Reconnecting) {
@@ -968,7 +826,7 @@ void HitmanCoop::DrawHud(const coop::SessionStatus& p_Status, bool p_InMission, 
 
     coop::MsgPlayerState s_Ours;
     bool s_Waiting;
-    double s_WaitLeft, s_Together, s_Still;
+    double s_WaitLeft, s_Still;
     int s_Ready;
 
     {
@@ -976,7 +834,6 @@ void HitmanCoop::DrawHud(const coop::SessionStatus& p_Status, bool p_InMission, 
         s_Ours = m_OverlayOurs;
         s_Waiting = m_OverlayWaiting;
         s_WaitLeft = m_OverlayWaitLeft;
-        s_Together = m_OverlayTogether;
         s_Ready = m_OverlayReady;
         s_Still = m_OverlayPartnerStill;
     }
@@ -984,26 +841,10 @@ void HitmanCoop::DrawHud(const coop::SessionStatus& p_Status, bool p_InMission, 
     const Palette s_Palette = Colours(m_ColourBlind);
     ImGui::SetNextWindowPos(ImVec2(s_Left ? s_View->Pos.x + 20.f : s_View->Pos.x + s_View->Size.x - 20.f, m_HudBottom), ImGuiCond_Always,
         ImVec2(s_Left ? 0.f : 1.f, s_Bottom ? 1.f : 0.f));
-    ImGui::SetNextWindowBgAlpha(m_HudOpacity * 0.85f);
-    Kit::PushTheme(); // hard edges and the kit's colours, as the CO-OP window
 
-    if (ImGui::Begin("##HitmanCoopHud", nullptr,
-            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
-            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings)) {
+    // One line for the partner; more only while there is something to say.
+    if (BeginPanel("##HitmanCoopHud", m_HudOpacity)) {
         ImGui::PushFont(Kit::Font(Kit::Weight::Medium), ImGui::GetStyle().FontSizeBase * m_HudScale * 0.86f);
-        {
-            // A red tick and the mark in spaced capitals, like the game's own HUD labels.
-            const ImVec2 s_At = ImGui::GetCursorScreenPos();
-            const float s_H = ImGui::GetTextLineHeight();
-            ImDrawList* s_List = ImGui::GetWindowDrawList();
-            s_List->AddRectFilled(ImVec2(s_At.x, s_At.y + 2.f), ImVec2(s_At.x + 3.f * m_HudScale, s_At.y + s_H - 2.f), Kit::Col(Kit::c_Red));
-            ImFont* s_Bold = Kit::Font(Kit::Weight::Bold);
-            const float s_Fs = ImGui::GetFontSize() * 0.82f;
-            Kit::SpacedText(s_List, s_Bold, s_Fs, ImVec2(s_At.x + 9.f * m_HudScale, s_At.y + (s_H - s_Fs) * 0.5f), Kit::Col(Kit::c_Paper), "CO-OP", 2.f * m_HudScale);
-            ImGui::Dummy(ImVec2(9.f * m_HudScale + Kit::SpacedWidth(s_Bold, s_Fs, "CO-OP", 2.f * m_HudScale), s_H));
-        }
-        ImGui::SameLine(0.f, 10.f * m_HudScale);
-
         const bool s_Connected = p_Status.state == coop::SessionState::Connected;
 
         if (s_Connected) {
@@ -1012,7 +853,17 @@ void HitmanCoop::DrawHud(const coop::SessionStatus& p_Status, bool p_InMission, 
             // Connection quality: ping and loss together.
             const int s_Bars = s_Ping <= 0.0 ? 0 : s_Ping < 80.0 && s_Loss < 2.0 ? 3 : s_Ping < 160.0 && s_Loss < 8.0 ? 2 : 1;
             const ImVec4 s_PingColour = s_Bars == 3 ? s_Palette.good : s_Bars == 2 ? c_Gold : s_Palette.bad;
-            ImGui::TextColored(Kit::c_Partner, "%s", Kit::Upper(p_Status.peerName).c_str());
+            Kit::Dot(ImGui::ColorConvertU32ToFloat4(PartnerColour(p_Status, 255)), 5.f * m_HudScale);
+            ImGui::SameLine();
+            ImGui::PushFont(Kit::Font(Kit::Weight::Bold), 0.f);
+            ImGui::TextUnformatted(p_Status.peerName.c_str());
+            ImGui::PopFont();
+
+            if (p_Status.synced && p_Overlay.partnerShown) {
+                ImGui::SameLine();
+                ImGui::TextUnformatted(m_World.Distance(p_Overlay.partnerDistance).c_str());
+            }
+
             ImGui::SameLine();
 
             if (s_Ping <= 0.0)
@@ -1022,25 +873,21 @@ void HitmanCoop::DrawHud(const coop::SessionStatus& p_Status, bool p_InMission, 
             else
                 ImGui::TextColored(s_PingColour, ICON_MD_SIGNAL_CELLULAR_ALT " %.0f ms", s_Ping);
 
-            if (p_Status.synced && p_Overlay.partnerShown) {
+            // The team's Silent Assassin: a star while it holds, its own line once it's lost.
+            if (p_Status.synced && p_Status.peerStateKnown && coop::GameEvents::SilentAssassinBroken(s_Ours, p_Status.peerState).empty()) {
                 ImGui::SameLine();
-                ImGui::TextDisabled("%s", m_World.Distance(p_Overlay.partnerDistance).c_str());
-            }
-
-            if (s_Together >= 0.0) {
-                ImGui::SameLine();
-                ImGui::TextDisabled(ICON_MD_TIMER " %s", Clock(s_Together).c_str());
+                ImGui::TextColored(s_Palette.good, ICON_MD_STAR);
             }
 
             if (const size_t s_Unread = m_World.PartnerChatCount() - std::min(m_ChatSeen, m_World.PartnerChatCount()); s_Unread > 0) {
                 ImGui::SameLine();
-                ImGui::TextColored(c_Chat, ICON_MD_CHAT " %zu", s_Unread);
+                ImGui::TextColored(Kit::c_Partner, ICON_MD_CHAT " %zu", s_Unread);
             }
         }
         else if (p_Reconnecting)
             ImGui::TextColored(c_Gold, ICON_MD_REFRESH " Reconnecting...");
         else if (p_Status.state == coop::SessionState::Listening)
-            ImGui::TextDisabled("waiting for a friend");
+            ImGui::TextColored(c_Gold, ICON_MD_HOURGLASS_EMPTY " Waiting for your partner");
         else
             ImGui::TextDisabled("%s", coop::SessionStateName(p_Status.state));
 
@@ -1055,7 +902,7 @@ void HitmanCoop::DrawHud(const coop::SessionStatus& p_Status, bool p_InMission, 
 
             if (s_Ready == 2)
                 ImGui::TextColored(c_Gold, ICON_MD_HOW_TO_REG " %s asks: ready? (%s)", p_Status.peerName.c_str(),
-                    Hotkeys::Name(Hotkeys::Get(Hotkeys::Action::ReadyCheck)).c_str());
+                    KeyLabel(Hotkeys::Action::ReadyCheck).c_str());
             else if (s_Ready == 1)
                 ImGui::TextDisabled(ICON_MD_HOW_TO_REG " Waiting for %s to be ready...", p_Status.peerName.c_str());
 
@@ -1086,12 +933,7 @@ void HitmanCoop::DrawHud(const coop::SessionStatus& p_Status, bool p_InMission, 
                 if (!p_Overlay.partnerDisguise.empty() && p_Overlay.partnerDisguise != "their suit")
                     ImGui::TextDisabled("%s is disguised: %s", p_Status.peerName.c_str(), p_Overlay.partnerDisguise.c_str());
 
-                // The team's Silent Assassin, as both games' events have it so far.
-                const std::string s_Broken = coop::GameEvents::SilentAssassinBroken(s_Ours, s_Theirs);
-
-                if (s_Broken.empty())
-                    ImGui::TextColored(s_Palette.good, ICON_MD_STAR " Silent Assassin: on track");
-                else
+                if (const std::string s_Broken = coop::GameEvents::SilentAssassinBroken(s_Ours, s_Theirs); !s_Broken.empty())
                     ImGui::TextDisabled(ICON_MD_STAR_BORDER " Silent Assassin lost: %s", s_Broken.c_str());
             }
 
@@ -1103,8 +945,7 @@ void HitmanCoop::DrawHud(const coop::SessionStatus& p_Status, bool p_InMission, 
         m_HudBottom = s_Bottom ? ImGui::GetWindowPos().y : ImGui::GetWindowPos().y + ImGui::GetWindowSize().y;
     }
 
-    ImGui::End();
-    Kit::PopTheme();
+    EndPanel();
 }
 
 void HitmanCoop::DrawToasts() {
@@ -1134,17 +975,15 @@ void HitmanCoop::DrawToasts() {
         return;
 
     // Cards under the game's objectives list (top left), or top right when the HUD is there: a
-    // dark band with a coloured edge, a small label over the message, sliding in and fading out
-    // the way the game's own notices do.
+    // slate panel with an icon that says who it is from, sliding in and fading out.
     const ImGuiViewport* s_View = ImGui::GetMainViewport();
     const bool s_Right = m_HudCorner == 1;
     const float s_Scale = m_HudScale;
     const float s_Base = ImGui::GetStyle().FontSizeBase * s_Scale;
-    const float s_Width = std::min(s_View->Size.x * 0.26f, 330.f * s_Scale);
-    const float s_Pad = 9.f * s_Scale;
+    const float s_Width = std::min(std::max(s_View->Size.x * 0.26f, 300.f * s_Scale), 340.f * s_Scale);
+    const float s_Pad = 10.f * s_Scale;
     const Palette s_Palette = Colours(m_ColourBlind);
-    ImDrawList* s_List = ImGui::GetForegroundDrawList();
-    ImFont* s_LabelFont = Kit::Font(Kit::Weight::Bold);
+    ImDrawList* s_List = ImGui::GetBackgroundDrawList(); // over the game, behind the mod's window
     ImFont* s_TextFont = Kit::Font(Kit::Weight::Medium);
     float s_Y = s_View->Pos.y + 160.f;
 
@@ -1154,9 +993,9 @@ void HitmanCoop::DrawToasts() {
         const double s_Left = Life(s_Toast) - s_Age;
 
         const ImVec4 s_Accent = s_Toast.kind == SdkWorld::ToastKind::Warning ? s_Palette.bad : s_Toast.kind == SdkWorld::ToastKind::Partner ? Kit::c_Partner :
-            s_Toast.kind == SdkWorld::ToastKind::Chat ? c_Chat : Kit::c_Red;
-        const char* s_Label = s_Toast.kind == SdkWorld::ToastKind::Warning ? ICON_MD_WARNING "  HEADS UP" : s_Toast.kind == SdkWorld::ToastKind::Partner ?
-            ICON_MD_PERSON "  PARTNER" : s_Toast.kind == SdkWorld::ToastKind::Chat ? ICON_MD_CHAT "  CHAT" : ICON_MD_PEOPLE "  CO-OP";
+            s_Toast.kind == SdkWorld::ToastKind::Chat ? Kit::c_Partner : Kit::c_You;
+        const char* s_Icon = s_Toast.kind == SdkWorld::ToastKind::Warning ? ICON_MD_WARNING : s_Toast.kind == SdkWorld::ToastKind::Partner ?
+            ICON_MD_PERSON : s_Toast.kind == SdkWorld::ToastKind::Chat ? ICON_MD_CHAT : ICON_MD_INFO;
         std::string s_Text = s_Toast.text;
 
         if (s_Toast.count > 1)
@@ -1166,22 +1005,20 @@ void HitmanCoop::DrawToasts() {
         const float s_In = static_cast<float>(std::clamp(s_Age / 0.2, 0.0, 1.0));
         const float s_Alpha = static_cast<float>(std::clamp(s_Left, 0.0, 1.0)) * s_In;
         const float s_Slide = (1.f - s_In) * (1.f - s_In) * 40.f * s_Scale * (s_Right ? 1.f : -1.f);
-        const float s_LabelSize = s_Base * 0.58f;
-        const float s_TextSize = s_Base * 0.78f;
-        const float s_WrapW = s_Width - s_Pad * 2.f - 4.f * s_Scale;
-        const std::vector<std::string> s_Lines = WrapWords(s_TextFont, s_TextSize, s_Text, s_WrapW);
+        const float s_TextSize = s_Base * 0.74f;
+        const float s_TextX = s_Pad * 2.f + s_TextSize;
+        const std::vector<std::string> s_Lines = Kit::WrapWords(s_TextFont, s_TextSize, s_Text, s_Width - s_TextX - s_Pad);
         const float s_LineH = s_TextSize * 1.25f;
-        const float s_H = s_Pad * 2.f + s_LabelSize + 5.f * s_Scale + s_LineH * static_cast<float>(s_Lines.size());
+        const float s_H = s_Pad * 2.f + s_LineH * static_cast<float>(s_Lines.size());
         const float s_X = (s_Right ? s_View->Pos.x + s_View->Size.x - 20.f - s_Width : s_View->Pos.x + 20.f) + s_Slide;
         const ImVec2 s_Min(s_X, s_Y);
-        const ImVec2 s_Max(s_X + s_Width, s_Y + s_H);
-        s_List->AddRectFilled(s_Min, s_Max, Kit::Col(ImVec4(0.02f, 0.02f, 0.025f, 0.72f), s_Alpha));
-        s_List->AddRectFilled(s_Min, ImVec2(s_Min.x + 2.f * s_Scale, s_Max.y), Kit::Col(s_Accent, s_Alpha));
-        Kit::SpacedText(s_List, s_LabelFont, s_LabelSize, ImVec2(s_Min.x + s_Pad + 4.f * s_Scale, s_Min.y + s_Pad), Kit::Col(s_Accent, s_Alpha), s_Label,
-            1.4f * s_Scale);
+        s_List->AddRectFilled(s_Min, ImVec2(s_X + s_Width, s_Y + s_H), Kit::Col(Kit::c_Night, 0.88f * s_Alpha), 8.f * s_Scale);
+        s_List->AddText(s_TextFont, s_TextSize, ImVec2(s_X + s_Pad, s_Y + s_Pad), Kit::Col(s_Accent, s_Alpha), s_Icon);
+
         for (size_t l = 0; l < s_Lines.size(); ++l)
-            s_List->AddText(s_TextFont, s_TextSize, ImVec2(s_Min.x + s_Pad + 4.f * s_Scale, s_Min.y + s_Pad + s_LabelSize + 5.f * s_Scale + s_LineH * static_cast<float>(l)),
-                Kit::Col(Kit::c_Paper, s_Alpha), s_Lines[l].c_str());
+            s_List->AddText(s_TextFont, s_TextSize, ImVec2(s_X + s_TextX, s_Y + s_Pad + s_LineH * static_cast<float>(l)), Kit::Col(Kit::c_Paper, s_Alpha),
+                s_Lines[l].c_str());
+
         s_Y += s_H + 4.f * s_Scale;
 
         if (s_Y > s_View->Pos.y + s_View->Size.y * 0.75f)
@@ -1192,58 +1029,28 @@ void HitmanCoop::DrawToasts() {
 // ---- The CO-OP window ---------------------------------------------------------------------------
 
 void HitmanCoop::OnDrawMenu() {
-    if (ImGui::Button(ICON_MD_PEOPLE " CO-OP"))
+    if (ImGui::Button(ICON_MD_PEOPLE " HM Co-op"))
         m_ShowWindow = !m_ShowWindow;
 }
 
-// Where things stand, for the top bar and the side menu: a colour and a few words.
-void HitmanCoop::StatusLine(const coop::SessionStatus& p_Status, bool p_InMission, ImVec4& p_Colour, std::string& p_Text) const {
-    const Palette s_Palette = Colours(m_ColourBlind);
-    p_Colour = Kit::c_Faint;
-    p_Text = "Not in a session";
-
-    if (p_Status.state == coop::SessionState::Listening) {
-        p_Colour = Kit::c_Gold;
-        p_Text = "Hosting: waiting for your partner";
-    }
-    else if (p_Status.state == coop::SessionState::Connecting) {
-        p_Colour = Kit::c_Gold;
-        p_Text = "Connecting...";
-    }
-    else if (p_Status.state == coop::SessionState::Failed) {
-        p_Colour = s_Palette.bad;
-        p_Text = p_Status.message.empty() ? std::string("Disconnected") : p_Status.message;
-    }
-    else if (p_Status.state == coop::SessionState::Connected) {
-        p_Colour = p_Status.synced ? s_Palette.good : Kit::c_Gold;
-        p_Text = std::string(p_Status.role == coop::SessionRole::Host ? "Hosting " : "With ") + p_Status.peerName + " - " +
-            (p_Status.synced ? "in the mission together" : p_InMission ? "not in the same mission yet" : "in the menus");
-    }
-}
-
 // Warnings that belong at the top of every page: a version mismatch, co-op being off.
-void HitmanCoop::DrawHeader(const coop::SessionStatus& p_Status, bool p_InMission) {
-    (void) p_InMission;
-
+void HitmanCoop::DrawHeader(const coop::SessionStatus& p_Status) {
     if (!m_Unsupported.empty()) {
         Kit::BeginCard("##HitmanCoopOff", Kit::c_Red);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 0.75f, 0.75f, 1.f));
-
         if (!m_WrongGame.empty())
-            ImGui::TextWrapped("%s", m_WrongGame.c_str());
+            Kit::Body("%s", m_WrongGame.c_str());
         else
-            ImGui::TextWrapped("This game version (%s) isn't compatible with Story-Koop %s: the mod loader couldn't find %s in it. "
-                "Co-op stays off so nothing can break. Update the game, then get the Story-Koop build made for it.",
+            Kit::Body("This game version (%s) isn't compatible with HM Co-op %s: the mod loader couldn't find %s in it. "
+                "Co-op stays off so nothing can break. Update the game, then get the HM Co-op build made for it.",
                 m_GameVersion.c_str(), c_ModVersion, m_Unsupported.c_str());
 
-        ImGui::PopStyleColor();
         Kit::EndCard();
         Kit::Gap(6.f);
     }
 
     if (p_Status.state == coop::SessionState::Connected && !p_Status.peerModVersion.empty() && p_Status.peerModVersion != c_ModVersion) {
         Kit::BeginCard("##HitmanCoopVersions", Kit::c_Warn);
-        ImGui::TextWrapped(ICON_MD_INFO " %s has Story-Koop %s, you have %s. Both of you need the same version.", p_Status.peerName.c_str(),
+        Kit::Body(ICON_MD_INFO " %s has HM Co-op %s, you have %s. Both of you need the same version.", p_Status.peerName.c_str(),
             p_Status.peerModVersion.c_str(), c_ModVersion);
         Kit::EndCard();
         Kit::Gap(6.f);
@@ -1251,7 +1058,7 @@ void HitmanCoop::DrawHeader(const coop::SessionStatus& p_Status, bool p_InMissio
 
     if (p_Status.state == coop::SessionState::Connected && !p_Status.peerGameVersion.empty() && p_Status.peerGameVersion != m_GameVersion) {
         Kit::BeginCard("##HitmanCoopGames", Kit::c_Warn);
-        ImGui::TextWrapped(ICON_MD_INFO " Different game versions (%s here, %s there): update both games so every NPC stays in step.",
+        Kit::Body(ICON_MD_INFO " Different game versions (%s here, %s there): update both games so every NPC stays in step.",
             m_GameVersion.c_str(), p_Status.peerGameVersion.c_str());
         Kit::EndCard();
         Kit::Gap(6.f);
@@ -1275,7 +1082,7 @@ void HitmanCoop::DrawSteamFriends(bool p_Hosting) {
     const float s_RowH = std::max(Kit::S(40.f), s_NameHeight + std::round(Kit::FontPixels() * 0.8f) + Kit::S(11.f));
     const float s_BtnW = std::max(Kit::S(96.f), Kit::ButtonWidth(ICON_MD_SEND " Invite"));
     const int s_Shown = static_cast<int>(std::min<size_t>(s_Friends.size(), 40));
-    const float s_ListH = std::min(static_cast<float>(s_Shown) * (s_RowH + Kit::S(2.f)), Kit::S(230.f));
+    const float s_ListH = std::min(static_cast<float>(s_Shown) * (s_RowH + Kit::S(4.f)), Kit::S(230.f));
     ImGui::BeginChild("##HitmanCoopFriends", ImVec2(0.f, s_ListH), ImGuiChildFlags_None);
 
     for (int i = 0; i < s_Shown; ++i) {
@@ -1284,17 +1091,17 @@ void HitmanCoop::DrawSteamFriends(bool p_Hosting) {
         const ImVec2 s_Row = ImGui::GetCursorScreenPos();
         const float s_W = ImGui::GetContentRegionAvail().x;
         ImDrawList* s_List = ImGui::GetWindowDrawList();
-        s_List->AddRectFilled(s_Row, ImVec2(s_Row.x + s_W, s_Row.y + s_RowH), Kit::Col(ImVec4(1.f, 1.f, 1.f, i % 2 ? 0.02f : 0.04f)));
-        const ImVec4 s_DotCol = s_Friend.hosting ? Kit::c_Red : s_Friend.inHitman ? Kit::c_Good : Kit::c_Faint;
+        s_List->AddRectFilled(s_Row, ImVec2(s_Row.x + s_W, s_Row.y + s_RowH), Kit::Col(Kit::c_Slate), Kit::S(6.f));
+        const ImVec4 s_DotCol = s_Friend.hosting ? Kit::c_Partner : s_Friend.inHitman ? Kit::c_Good : Kit::c_Faint;
         s_List->AddCircleFilled(ImVec2(s_Row.x + Kit::S(14.f), s_Row.y + s_RowH * 0.5f), Kit::S(4.f), Kit::Col(s_DotCol));
         s_List->PushClipRect(s_Row, ImVec2(s_Row.x + s_W - s_BtnW - Kit::S(12.f), s_Row.y + s_RowH), true);
         Kit::PushFont(Kit::Weight::Medium, 1.f);
         s_List->AddText(ImVec2(s_Row.x + Kit::S(28.f), s_Row.y + Kit::S(5.f)), Kit::Col(Kit::c_Paper), s_Friend.name.c_str());
         Kit::PopFont();
-        const char* s_What = s_Friend.hosting ? "Hosting co-op: join them" : s_Friend.inHitman ? (s_Friend.played ? "Playing HITMAN  -  played together" : "Playing HITMAN") :
-            s_Friend.played ? "Online  -  played together" : "Online";
+        const char* s_What = s_Friend.hosting ? "Hosting a game you can join" : s_Friend.inHitman ? (s_Friend.played ? "Playing HITMAN, you have played together" : "Playing HITMAN") :
+            s_Friend.played ? "Online, you have played together" : "Online";
         Kit::PushFont(Kit::Weight::Regular, 0.8f);
-        s_List->AddText(ImVec2(s_Row.x + Kit::S(28.f), s_Row.y + Kit::S(6.f) + s_NameHeight), Kit::Col(s_Friend.hosting ? Kit::c_Red : Kit::c_Muted), s_What);
+        s_List->AddText(ImVec2(s_Row.x + Kit::S(28.f), s_Row.y + Kit::S(6.f) + s_NameHeight), Kit::Col(s_Friend.hosting ? Kit::c_Partner : Kit::c_Muted), s_What);
         Kit::PopFont();
         s_List->PopClipRect();
         ImGui::SetCursorScreenPos(ImVec2(s_Row.x + s_W - s_BtnW - Kit::S(6.f), s_Row.y + Kit::S(5.f)));
@@ -1316,7 +1123,7 @@ void HitmanCoop::DrawSteamFriends(bool p_Hosting) {
             }
         }
 
-        ImGui::SetCursorScreenPos(ImVec2(s_Row.x, s_Row.y + s_RowH + Kit::S(2.f)));
+        ImGui::SetCursorScreenPos(ImVec2(s_Row.x, s_Row.y + s_RowH + Kit::S(4.f)));
         ImGui::Dummy(ImVec2(0.f, 0.f));
         ImGui::PopID();
     }
@@ -1324,7 +1131,7 @@ void HitmanCoop::DrawSteamFriends(bool p_Hosting) {
     ImGui::EndChild();
 
     if (SteamLink::OverlayEnabled()) {
-        if (Kit::Button(ICON_MD_GROUP_ADD " Steam's invite window", Kit::Style::Ghost)) {
+        if (Kit::Button(ICON_MD_GROUP_ADD " Open Steam's invite window", Kit::Style::Ghost)) {
             if (p_Hosting)
                 SteamLink::OpenInviteWindow();
             else {
@@ -1337,14 +1144,9 @@ void HitmanCoop::DrawSteamFriends(bool p_Hosting) {
 }
 
 void HitmanCoop::DrawJoinBox() {
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - Kit::S(220.f));
-
-    if (m_FocusJoin) {
-        ImGui::SetKeyboardFocusHere();
-        m_FocusJoin = false;
-    }
-
-    const bool s_Enter = ImGui::InputTextWithHint("##HitmanCoopAddress", "Join code (like K7P2QX) or address", m_AddressBuffer, sizeof(m_AddressBuffer),
+    const float s_JoinWidth = Kit::ButtonWidth("Join");
+    ImGui::SetNextItemWidth(std::max(Kit::S(80.f), ImGui::GetContentRegionAvail().x - s_JoinWidth - Kit::S(44.f) - 2.f * ImGui::GetStyle().ItemSpacing.x));
+    const bool s_Enter = ImGui::InputTextWithHint("##HitmanCoopAddress", "Code or address", m_AddressBuffer, sizeof(m_AddressBuffer),
         ImGuiInputTextFlags_EnterReturnsTrue | (m_Streamer ? ImGuiInputTextFlags_Password : 0));
     ImGui::SameLine();
 
@@ -1366,31 +1168,13 @@ void HitmanCoop::DrawJoinBox() {
 
     ImGui::SameLine();
 
-    if ((Kit::Button(ICON_MD_LOGIN " Join", Kit::Style::Primary, -1.f, ImGui::GetFrameHeight(), m_AddressBuffer[0] != '\0') || s_Enter) &&
+    if ((Kit::Button("Join", Kit::Style::Primary, s_JoinWidth, ImGui::GetFrameHeight(), m_AddressBuffer[0] != '\0') || s_Enter) &&
         m_AddressBuffer[0] != '\0') {
         RememberJoin(m_AddressBuffer);
         SaveSettings();
         PushCommand({ Command::Kind::Join, m_AddressBuffer, 0, m_NameBuffer, m_RelayBuffer });
     }
 
-    if (!m_RecentJoins.empty()) {
-        Kit::PushFont(Kit::Weight::Regular, 0.85f);
-        ImGui::TextDisabled("Recent");
-
-        for (size_t i = 0; i < m_RecentJoins.size(); ++i) {
-            ImGui::PushID(static_cast<int>(i));
-            const std::string s_Label = m_Streamer ? "#" + std::to_string(i + 1) : SteamLink::ParseAddress(m_RecentJoins[i], m_ScratchId) ?
-                ICON_MD_PERSON " " + SteamLink::NameOf(m_ScratchId) : m_RecentJoins[i];
-
-            Kit::SameLineIfFits(Kit::StandardButtonWidth(s_Label.c_str()));
-            if (Kit::WrappedSmallButton(s_Label.c_str()))
-                strncpy_s(m_AddressBuffer, m_RecentJoins[i].c_str(), _TRUNCATE);
-
-            ImGui::PopID();
-        }
-
-        Kit::PopFont();
-    }
 }
 
 void HitmanCoop::DrawPlayTab(const coop::SessionStatus& p_Status, bool p_InMission, const std::optional<coop::RelayState>& p_Relay) {
@@ -1414,50 +1198,81 @@ void HitmanCoop::DrawPlayTab(const coop::SessionStatus& p_Status, bool p_InMissi
     if (!s_Active) {
         if (p_Status.state == coop::SessionState::Failed && !p_Status.message.empty()) {
             Kit::BeginCard("##HitmanCoopFailed", s_Palette.bad);
-            Kit::PushFont(Kit::Weight::Bold, 0.85f);
-            ImGui::TextColored(s_Palette.bad, "SESSION ENDED");
+            Kit::PushFont(Kit::Weight::Bold, 1.05f);
+            ImGui::TextUnformatted("The session ended");
             Kit::PopFont();
-            ImGui::TextWrapped("%s", p_Status.message.c_str());
+            Kit::Body("%s", p_Status.message.c_str());
             bool s_CanReconnect;
             {
                 std::lock_guard s_Lock(m_StatusMutex);
                 s_CanReconnect = m_OverlayCanReconnect;
             }
 
-            if (s_CanReconnect && Kit::Button(ICON_MD_REFRESH " Reconnect now", Kit::Style::Primary))
+            if (s_CanReconnect && Kit::Button(ICON_MD_REFRESH " Reconnect", Kit::Style::Primary))
                 PushCommand({ Command::Kind::Reconnect });
 
             Kit::EndCard();
             Kit::Gap(8.f);
         }
 
-        // The two ways in, as big tiles.
-        const char* s_Host = SteamLink::Available() ? "Invite Steam friends, or give a join code" : "Give your partner a join code or your address";
-        const char* s_Join = "Take a friend's invite, or type their code";
-        const Kit::MenuTiles s_Tiles(ImGui::GetContentRegionAvail().x, ImGui::GetStyle().ItemSpacing.x, Kit::TileWidth(s_Host), Kit::TileWidth(s_Join));
-        const ImVec2 s_TileSize(s_Tiles.width, Kit::S(132.f));
+        // The two ways in, side by side where there is room for both.
+        const float s_Least = Kit::S(270.f) * std::max(1.f, Kit::FontPixels() / Kit::S(20.f));
+        const Kit::MenuTiles s_Tiles(ImGui::GetContentRegionAvail().x, ImGui::GetStyle().ItemSpacing.x, s_Least, s_Least);
+        const float s_Height = Kit::S(96.f) + Kit::FontPixels() * 4.2f;
+        const auto Way = [&](const char* p_Id, const ImVec4& p_Colour, const char* p_Title, const char* p_Text) {
+            Kit::BeginCard(p_Id, p_Colour, s_Tiles.width, s_Height);
+            Kit::PushFont(Kit::Weight::Bold, 1.25f);
+            ImGui::TextUnformatted(p_Title);
+            Kit::PopFont();
+            Kit::Caption("%s", p_Text);
+            // The controls along the bottom, level in both.
+            const float s_Down = ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeight();
 
-        if (Kit::Tile("host", ICON_MD_WIFI_TETHERING, "Host", s_Host, s_TileSize, true, m_Unsupported.empty())) {
+            if (s_Down > 0.f)
+                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + s_Down);
+        };
+
+        Way("##HitmanCoopHost", Kit::c_You, "Host a game", "You get a code for your partner. They play in your mission, and your saves count for both.");
+
+        if (Kit::Button("Host", Kit::Style::Primary, -1.f, ImGui::GetFrameHeight(), m_Unsupported.empty())) {
             SaveSettings();
             PushCommand({ Command::Kind::Host, {}, static_cast<uint16_t>(m_Port), m_NameBuffer, m_RelayBuffer });
         }
 
+        Kit::EndCard();
+
         if (s_Tiles.sideBySide)
             ImGui::SameLine();
 
-        if (Kit::Tile("join", ICON_MD_LOGIN, "Join", s_Join, s_TileSize, false, m_Unsupported.empty()))
-            m_FocusJoin = true;
+        Way("##HitmanCoopJoin", Kit::c_Partner, "Join a game", "Enter the code your partner gives you.");
+        ImGui::BeginDisabled(!m_Unsupported.empty());
+        DrawJoinBox();
+        ImGui::EndDisabled();
+        Kit::EndCard();
 
-        Kit::Heading(ICON_MD_PEOPLE "  Steam friends");
+        if (!m_RecentJoins.empty()) {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("Joined before:");
+
+            for (size_t i = 0; i < m_RecentJoins.size(); ++i) {
+                ImGui::PushID(static_cast<int>(i));
+                const std::string s_Label = m_Streamer ? "#" + std::to_string(i + 1) : SteamLink::ParseAddress(m_RecentJoins[i], m_ScratchId) ?
+                    SteamLink::NameOf(m_ScratchId) : m_RecentJoins[i];
+                Kit::SameLineIfFits(Kit::StandardButtonWidth(s_Label.c_str()));
+
+                if (Kit::WrappedSmallButton(s_Label.c_str()))
+                    strncpy_s(m_AddressBuffer, m_RecentJoins[i].c_str(), _TRUNCATE);
+
+                ImGui::PopID();
+            }
+        }
+
+        Kit::Heading("Steam friends");
         DrawSteamFriends(false);
 
-        Kit::Heading(ICON_MD_KEY "  Join with a code or an address");
-        DrawJoinBox();
+        Kit::Heading("You");
 
-        Kit::Heading(ICON_MD_PERSON "  You");
-        ImGui::SetNextItemWidth(Kit::S(260.f));
-
-        if (ImGui::InputText("Your name", m_NameBuffer, sizeof(m_NameBuffer)))
+        if (ImGui::InputText(Kit::FieldLabel("Name your partner sees", Kit::S(260.f)).c_str(), m_NameBuffer, sizeof(m_NameBuffer)))
             SaveSettings();
 
         std::string s_Tailscale;
@@ -1486,19 +1301,17 @@ void HitmanCoop::DrawPlayTab(const coop::SessionStatus& p_Status, bool p_InMissi
         }
 
         Kit::Gap(4.f);
-        Kit::Caption("Both of you need Story-Koop %s and the same location. Host or join from the menus or in a mission: the joiner is taken "
-            "into the host's mission.", c_ModVersion);
+        Kit::Caption("Both of you need HM Co-op %s and a location you both own. It works from the menus and in a mission.", c_ModVersion);
         return;
     }
 
     // Hosting, nobody in yet: the ways for the partner to come in.
     if (s_Hosting && p_Status.state != coop::SessionState::Connected) {
         Kit::BeginCard("##HitmanCoopWaiting", Kit::c_Gold);
-        const int s_Dots = static_cast<int>(ImGui::GetTime() * 2.0) % 4;
-        Kit::PushFont(Kit::Weight::Black, 1.25f);
-        ImGui::Text("WAITING FOR YOUR PARTNER%.*s", s_Dots, "...");
+        Kit::PushFont(Kit::Weight::Bold, 1.25f);
+        ImGui::TextUnformatted("Give your partner this code");
         Kit::PopFont();
-        Kit::Caption("Invite a Steam friend below, or give them the join code. They can join from the menus or a mission at the same location.");
+        Kit::Caption("They open HM Co-op, type it under \"Join a game\" and are taken into your mission. Or invite a Steam friend below.");
 
         if (p_Relay) {
             Kit::Gap(6.f);
@@ -1510,25 +1323,21 @@ void HitmanCoop::DrawPlayTab(const coop::SessionStatus& p_Status, bool p_InMissi
                     m_CodeCopied = true;
                 }
 
-                Kit::PushFont(Kit::Weight::Bold, 0.75f);
-                ImGui::TextDisabled("JOIN CODE");
-                Kit::PopFont();
                 const std::string s_Code = m_Streamer ? "------" : p_Relay->code;
                 ImFont* s_Font = Kit::Font(Kit::Weight::Black);
                 const float s_Size = Kit::FontPixels() * 2.6f;
                 const ImVec2 s_At = ImGui::GetCursorScreenPos();
-                Kit::SpacedText(ImGui::GetWindowDrawList(), s_Font, s_Size, s_At, Kit::Col(Kit::c_Gold), s_Code, Kit::S(8.f));
-                ImGui::Dummy(ImVec2(Kit::SpacedWidth(s_Font, s_Size, s_Code, Kit::S(8.f)), s_Size));
-                Kit::SameLineIfFits(Kit::ButtonWidth(ICON_MD_CONTENT_COPY " Copy"), Kit::S(24.f));
+                ImGui::GetWindowDrawList()->AddText(s_Font, s_Size, s_At, Kit::Col(Kit::c_Gold), s_Code.c_str());
+                ImGui::Dummy(ImVec2(s_Font->CalcTextSizeA(s_Size, FLT_MAX, 0.f, s_Code.c_str()).x, s_Size));
+                Kit::SameLineIfFits(Kit::ButtonWidth(ICON_MD_CONTENT_COPY " Copy code"), Kit::S(24.f));
 
-                if (Kit::Button(ICON_MD_CONTENT_COPY " Copy", Kit::Style::Secondary, 0.f, s_Size * 0.9f))
+                if (Kit::Button(ICON_MD_CONTENT_COPY " Copy code", Kit::Style::Secondary, 0.f, s_Size * 0.9f))
                     ImGui::SetClipboardText(p_Relay->code.c_str());
 
-                Kit::SameLineIfFits(Kit::ButtonWidth(ICON_MD_SHARE " Copy an invite"));
+                Kit::SameLineIfFits(Kit::ButtonWidth(ICON_MD_SHARE " Copy as message"));
 
-                if (Kit::Button(ICON_MD_SHARE " Copy an invite", Kit::Style::Ghost, 0.f, s_Size * 0.9f)) {
-                    const std::string s_Invite = "Join me in Story-Koop " + std::string(c_ModVersion) +
-                        ": press ~, click CO-OP and type the join code " + p_Relay->code + ".";
+                if (Kit::Button(ICON_MD_SHARE " Copy as message", Kit::Style::Ghost, 0.f, s_Size * 0.9f)) {
+                    const std::string s_Invite = "Join me in HM Co-op " + std::string(c_ModVersion) + ": press F2 in HITMAN and type the code " + p_Relay->code + ".";
                     ImGui::SetClipboardText(s_Invite.c_str());
                 }
             }
@@ -1539,7 +1348,7 @@ void HitmanCoop::DrawPlayTab(const coop::SessionStatus& p_Status, bool p_InMissi
         }
 
         Kit::EndCard();
-        Kit::Heading(ICON_MD_PEOPLE "  Invite a Steam friend");
+        Kit::Heading("Invite a Steam friend");
         DrawSteamFriends(true);
         Kit::Gap(10.f);
 
@@ -1551,9 +1360,8 @@ void HitmanCoop::DrawPlayTab(const coop::SessionStatus& p_Status, bool p_InMissi
 
     if (p_Status.state == coop::SessionState::Connecting) {
         Kit::BeginCard("##HitmanCoopConnecting", Kit::c_Gold);
-        const int s_Dots = static_cast<int>(ImGui::GetTime() * 2.0) % 4;
-        Kit::PushFont(Kit::Weight::Black, 1.25f);
-        ImGui::Text("CONNECTING%.*s", s_Dots, "...");
+        Kit::PushFont(Kit::Weight::Bold, 1.25f);
+        ImGui::TextUnformatted("Connecting");
         Kit::PopFont();
         uint64_t s_Friend = 0;
 
@@ -1574,29 +1382,37 @@ void HitmanCoop::DrawPlayTab(const coop::SessionStatus& p_Status, bool p_InMissi
     // Together.
     if (p_Status.state == coop::SessionState::Connected) {
         const std::string& s_Address = p_Status.peerAddress;
-        const char* s_Via = s_Address.rfind("steam:", 0) == 0 ? "Steam" : s_Address.rfind("relay", 0) == 0 ? "co-op server" : "direct";
+        const char* s_Via = s_Address.rfind("steam:", 0) == 0 ? "Steam" : s_Address.rfind("relay", 0) == 0 ? "the co-op server" : "a direct connection";
+        double s_Together;
+        {
+            std::lock_guard s_Lock(m_StatusMutex);
+            s_Together = m_OverlayTogether;
+        }
+
         Kit::BeginCard("##HitmanCoopPartner", p_Status.synced ? s_Palette.good : Kit::c_Gold);
-        Kit::PushFont(Kit::Weight::Bold, 0.75f);
-        ImGui::TextDisabled("YOUR PARTNER");
-        Kit::PopFont();
-        Kit::PushFont(Kit::Weight::Black, 1.7f);
+        Kit::PushFont(Kit::Weight::Bold, 1.25f);
         ImGui::PushTextWrapPos();
-        ImGui::TextColored(Kit::c_Partner, "%s", Kit::Upper(p_Status.peerName).c_str());
+
+        if (p_Status.synced)
+            ImGui::TextUnformatted("You are in the mission together");
+        else
+            ImGui::Text("%s is connected, but not in the same mission yet", p_Status.peerName.c_str());
+
         ImGui::PopTextWrapPos();
         Kit::PopFont();
-        Kit::Pill(p_Status.synced ? "In the mission together" : p_InMission ? "Not in the same mission" : "In the menus",
-            p_Status.synced ? s_Palette.good : Kit::c_Gold);
         const ImVec4 s_PingCol = p_Status.stats.pingMs < 90.f ? s_Palette.good : p_Status.stats.pingMs < 180.f ? Kit::c_Gold : s_Palette.bad;
-        char s_Ping[48];
-        std::snprintf(s_Ping, sizeof(s_Ping), "%.0f ms", p_Status.stats.pingMs);
-        Kit::Pill(s_Ping, s_PingCol, true);
-        Kit::Pill(s_Via, Kit::c_Muted, true);
-        Kit::Caption("Story-Koop %s, game %s. Loss %.1f%%, jitter %.0f ms.", p_Status.peerModVersion.empty() ? "?" : p_Status.peerModVersion.c_str(),
-            p_Status.peerGameVersion.empty() ? "?" : p_Status.peerGameVersion.c_str(), p_Status.stats.lossPercent, p_Status.stats.jitterMs);
+        ImGui::TextColored(s_PingCol, ICON_MD_SIGNAL_CELLULAR_ALT " %.0f ms", p_Status.stats.pingMs);
+        std::string s_Facts = std::string("over ") + s_Via;
+
+        if (s_Together >= 0.0)
+            s_Facts += ", together for " + Clock(s_Together);
+
+        Kit::SameLineIfFits(ImGui::CalcTextSize(s_Facts.c_str()).x);
+        Kit::Caption("%s", s_Facts.c_str());
 
         if (p_Status.role == coop::SessionRole::Client && !p_Status.hostScene.Empty() && !p_Status.synced)
             Kit::Body("%s is in %s. %s", p_Status.peerName.c_str(), coop::LocationDisplayName(p_Status.hostScene.Location()).c_str(),
-                m_FollowHost ? "Start any mission there and you'll be taken into theirs." : "Start the same mission to join them.");
+                m_FollowHost ? "Start any mission there and you are taken into theirs." : "Start the same mission to join them.");
 
         if (p_Status.role == coop::SessionRole::Host && !p_Status.peerScene.Empty() && !p_Status.synced)
             Kit::Body("%s is in %s. Play a location you both own.", p_Status.peerName.c_str(), coop::LocationDisplayName(p_Status.peerScene.Location()).c_str());
@@ -1606,7 +1422,7 @@ void HitmanCoop::DrawPlayTab(const coop::SessionStatus& p_Status, bool p_InMissi
             const auto& c = p_Status.npcCheck;
             const float s_Share = static_cast<float>(c.same + c.fewMetres) / static_cast<float>(c.compared);
             const ImVec4 s_Colour = c.outOfPlace == 0 ? s_Palette.good : s_Share > 0.9f ? Kit::c_Gold : s_Palette.bad;
-            Kit::StatusText(s_Colour, ICON_MD_SYNC " NPCs in step: %.0f%% (%zu of %zu)", s_Share * 100.f, c.same + c.fewMetres, c.compared);
+            Kit::StatusText(s_Colour, ICON_MD_SYNC " NPCs the same in both games: %.0f%% (%zu of %zu)", s_Share * 100.f, c.same + c.fewMetres, c.compared);
 
             if (ImGui::IsItemHovered() && !c.worst.empty())
                 ImGui::SetTooltip("Furthest apart: %s", c.worst.c_str());
@@ -1625,59 +1441,67 @@ void HitmanCoop::DrawPlayTab(const coop::SessionStatus& p_Status, bool p_InMissi
         if (s_Waiting) {
             Kit::Gap(6.f);
 
-            if (Kit::Button(ICON_MD_PLAY_ARROW " Start without waiting for them", Kit::Style::Primary))
+            if (Kit::Button(ICON_MD_PLAY_ARROW " Start without them", Kit::Style::Primary))
                 m_SkipWait = true;
         }
 
-        // Teamwork, each with its key.
-        Kit::Heading(ICON_MD_GROUPS "  Teamwork");
-        const auto Key = [](Hotkeys::Action p_Action) { return Hotkeys::Name(Hotkeys::Get(p_Action)); };
+        // What you can do together, each with its key.
+        const auto Key = KeyLabel;
+        const bool s_Synced = p_Status.synced;
+        const float s_CellWidth = Kit::ButtonWidth(ICON_MD_MY_LOCATION " Where are you?") + ImGui::GetStyle().ItemSpacing.x;
+        const float s_Row = ImGui::GetContentRegionAvail().x + ImGui::GetStyle().ItemSpacing.x;
+        const int s_Columns = std::clamp(static_cast<int>(s_Row / s_CellWidth), 1, 3);
+        const float s_Width = std::floor(s_Row / static_cast<float>(s_Columns)) - ImGui::GetStyle().ItemSpacing.x;
+        int s_Cell = 0;
+        const auto Cell = [&](const char* p_Icon, const std::string& p_Label, const std::string& p_Key, bool p_Enabled, const char* p_Tip, Command p_Command) {
+            if (s_Cell++ % s_Columns != 0)
+                ImGui::SameLine();
 
-        const float s_CellWidth = Kit::ButtonWidth(ICON_MD_MY_LOCATION " Where are you?") + ImGui::GetStyle().CellPadding.x * 2.f;
-        const int s_Columns = std::clamp(static_cast<int>(ImGui::GetContentRegionAvail().x / s_CellWidth), 1, 3);
-        if (ImGui::BeginTable("##HitmanCoopTeam", s_Columns, ImGuiTableFlags_SizingStretchSame)) {
-            const auto Cell = [&](const char* p_Icon, const std::string& p_Label, const std::string& p_Key, bool p_Enabled, const char* p_Tip, Command p_Command) {
-                ImGui::TableNextColumn();
-                const std::string s_Label = std::string(p_Icon) + " " + p_Label + "##" + p_Label;
+            const std::string s_Label = std::string(p_Icon) + "  " + p_Label + "##" + p_Label;
 
-                if (Kit::Button(s_Label.c_str(), Kit::Style::Secondary, -1.f, Kit::S(38.f), p_Enabled))
-                    PushCommand(p_Command);
+            if (Kit::Button(s_Label.c_str(), Kit::Style::Secondary, s_Width, 0.f, p_Enabled, p_Key.c_str()))
+                PushCommand(p_Command);
 
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    ImGui::SetTooltip("%s%s", p_Tip, p_Key.empty() ? "" : ("\nKey: " + p_Key).c_str());
-            };
-            const bool s_Synced = p_Status.synced;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s%s", p_Tip, p_Key.empty() ? "" : ("\nKey: " + p_Key).c_str());
+        };
 
-            Cell(ICON_MD_NEAR_ME, "Regroup", Key(Hotkeys::Action::Regroup), s_Synced, "Puts your 47 right behind your partner's (every 10 s at most).",
-                { Command::Kind::Regroup });
-            Cell(ICON_MD_MY_LOCATION, "Where are you?", Key(Hotkeys::Action::WhereAreYou), s_Synced, "Both name tags pulse for a few seconds.",
-                { Command::Kind::Ping });
-            Cell(ICON_MD_CALL_RECEIVED, "Come to me", Key(Hotkeys::Action::ComeHere), s_Synced, "Asks your partner to come to you.", { Command::Kind::ComeHere });
-            Cell(ICON_MD_HOW_TO_REG, s_Ready == 2 ? "I'm ready!" : "Ready check", Key(Hotkeys::Action::ReadyCheck), true,
-                "Asks your partner if they're ready; or, when they asked, answers yes.", { Command::Kind::ReadyCheck });
-            Cell(ICON_MD_TIMER, "3-2-1", Key(Hotkeys::Action::Countdown), true,
-                "A countdown on both screens that reaches GO at the same moment: for a double hit.", { Command::Kind::Countdown });
-            ImGui::TableNextRow();
+        Kit::Heading("Find each other");
+        Cell(ICON_MD_NEAR_ME, "Regroup", Key(Hotkeys::Action::Regroup), s_Synced, "Puts your 47 right behind your partner's (every 10 s at most).",
+            { Command::Kind::Regroup });
+        Cell(ICON_MD_MY_LOCATION, "Where are you?", Key(Hotkeys::Action::WhereAreYou), s_Synced, "Both name tags pulse for a few seconds.",
+            { Command::Kind::Ping });
+        Cell(ICON_MD_CALL_RECEIVED, "Come to me", Key(Hotkeys::Action::ComeHere), s_Synced, "Asks your partner to come to you.", { Command::Kind::ComeHere });
 
-            for (int i = 0; i < Signal_Count; ++i) {
-                Command s_Signal { Command::Kind::Signal };
-                s_Signal.value = i;
-                Cell(c_SignalIcons[i], c_SignalWords[i], Key(static_cast<Hotkeys::Action>(static_cast<int>(Hotkeys::Action::SignalOk) + i)), s_Synced,
-                    "Shows over your head on your partner's screen.", s_Signal);
-            }
+        Kit::Heading("Act at the same moment");
+        s_Cell = 0;
+        Cell(ICON_MD_HOW_TO_REG, s_Ready == 2 ? "I'm ready!" : "Ready check", Key(Hotkeys::Action::ReadyCheck), true,
+            "Asks your partner if they're ready; or, when they asked, answers yes.", { Command::Kind::ReadyCheck });
+        Cell(ICON_MD_TIMER, "Countdown 3-2-1", Key(Hotkeys::Action::Countdown), true,
+            "A countdown on both screens that reaches GO at the same moment: for a double hit.", { Command::Kind::Countdown });
 
-            ImGui::EndTable();
+        Kit::Heading("Signals over your head");
+        s_Cell = 0;
+
+        for (int i = 0; i < Signal_Count; ++i) {
+            Command s_Signal { Command::Kind::Signal };
+            s_Signal.value = i;
+            Cell(c_SignalIcons[i], c_SignalWords[i], Key(static_cast<Hotkeys::Action>(static_cast<int>(Hotkeys::Action::SignalOk) + i)), s_Synced,
+                "Shows over your head on your partner's screen.", s_Signal);
         }
 
         Kit::Gap(4.f);
 
         if (ImGui::CollapsingHeader("Connection details")) {
-            ImGui::TextWrapped("Partner address: %s", Hide(p_Status.peerAddress).c_str());
-            ImGui::TextWrapped("Scene epoch %u, NPCs tracked %zu, puppets %zu, run by the client %zu", p_Status.epoch, p_Status.npcsTracked,
+            Kit::Body("%s has HM Co-op %s, game %s. Loss %.1f%%, jitter %.0f ms", p_Status.peerName.c_str(),
+                p_Status.peerModVersion.empty() ? "?" : p_Status.peerModVersion.c_str(), p_Status.peerGameVersion.empty() ? "?" : p_Status.peerGameVersion.c_str(),
+                p_Status.stats.lossPercent, p_Status.stats.jitterMs);
+            Kit::Body("Partner address: %s", Hide(p_Status.peerAddress).c_str());
+            Kit::Body("Scene epoch %u, NPCs tracked %zu, puppets %zu, run by the client %zu", p_Status.epoch, p_Status.npcsTracked,
                 p_Status.npcsPuppeted, p_Status.npcsOwnedByClient);
-            ImGui::TextWrapped("Sent %llu packets (%.1f KB), received %llu (%.1f KB), resends %llu", p_Status.stats.packetsSent,
+            Kit::Body("Sent %llu packets (%.1f KB), received %llu (%.1f KB), resends %llu", p_Status.stats.packetsSent,
                 p_Status.stats.bytesSent / 1024.0, p_Status.stats.packetsReceived, p_Status.stats.bytesReceived / 1024.0, p_Status.stats.resends);
-            ImGui::TextWrapped("Sending %.0f kbit/s, playback delay %.0f ms, mod cost %.2f ms a frame%s", p_Status.sendKbps, p_Status.playbackDelayMs,
+            Kit::Body("Sending %.0f kbit/s, playback delay %.0f ms, mod cost %.2f ms a frame%s", p_Status.sendKbps, p_Status.playbackDelayMs,
                 static_cast<double>(m_ModCostMs.load()), m_SlowMode ? " (slow frames: less NPC work)" : "");
 
             if (!m_PingHistory.empty()) {
@@ -1691,7 +1515,7 @@ void HitmanCoop::DrawPlayTab(const coop::SessionStatus& p_Status, bool p_InMissi
     Kit::Gap(10.f);
 
     if (p_Status.role == coop::SessionRole::Host && p_Status.state == coop::SessionState::Connected) {
-        if (Kit::Button(ICON_MD_PERSON_REMOVE " Remove partner", Kit::Style::Danger))
+        if (Kit::Button(ICON_MD_PERSON_REMOVE " Remove partner", Kit::Style::Secondary))
             ImGui::OpenPopup("##HitmanCoopKick");
 
         if (ImGui::BeginPopup("##HitmanCoopKick")) {
@@ -1713,7 +1537,7 @@ void HitmanCoop::DrawPlayTab(const coop::SessionStatus& p_Status, bool p_InMissi
         Kit::SameLineIfFits(Kit::ButtonWidth(ICON_MD_LOGOUT " Leave session"));
     }
 
-    if (Kit::Button(ICON_MD_LOGOUT " Leave session", Kit::Style::Secondary))
+    if (Kit::Button(ICON_MD_LOGOUT " Leave session", Kit::Style::Danger))
         PushCommand({ Command::Kind::Leave });
 }
 
@@ -1724,7 +1548,7 @@ void HitmanCoop::DrawChatTab(const coop::SessionStatus& p_Status) {
     const float s_InputHeight = ImGui::GetFrameHeightWithSpacing() * 4.2f;
     const bool s_Connected = p_Status.state == coop::SessionState::Connected;
 
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(1.f, 1.f, 1.f, 0.03f));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, Kit::c_Slate);
 
     if (ImGui::BeginChild("##HitmanCoopChatLog", ImVec2(0.f, Kit::LogHeight(s_InputHeight)), ImGuiChildFlags_AlwaysUseWindowPadding)) {
         if (s_Lines.empty())
@@ -1737,14 +1561,11 @@ void HitmanCoop::DrawChatTab(const coop::SessionStatus& p_Status) {
             ImGui::SameLine();
             ImGui::PushTextWrapPos();
             Kit::PushFont(Kit::Weight::Bold, 0.9f);
-            ImGui::TextColored(s_Line.ours ? c_Chat : Kit::c_Partner, "%s", Kit::Upper(s_Line.ours ? "You" : p_Status.peerName).c_str());
+            ImGui::TextColored(s_Line.ours ? Kit::c_You : Kit::c_Partner, "%s", s_Line.ours ? "You" : p_Status.peerName.c_str());
             Kit::PopFont();
             Kit::SameLineIfFits(Kit::S(100.f));
 
-            if (s_Line.quick)
-                ImGui::TextColored(Kit::c_Gold, "%s", s_Line.text.c_str());
-            else
-                ImGui::Text("%s", s_Line.text.c_str());
+            Kit::StatusText(s_Line.quick ? Kit::c_Gold : Kit::c_Paper, "%s", s_Line.text.c_str());
             ImGui::PopTextWrapPos();
         }
 
@@ -1823,7 +1644,7 @@ void HitmanCoop::DrawMissionTab(const coop::SessionStatus& p_Status) {
 
     const bool s_Theirs = p_Status.peerStateKnown;
     const Palette s_Palette = Colours(m_ColourBlind);
-    SectionTitle(ICON_MD_ASSIGNMENT " This mission");
+    Kit::Heading("This mission");
 
     if (ImGui::BeginTable("##HitmanCoopStats", 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
         ImGui::TableSetupColumn("");
@@ -1834,7 +1655,7 @@ void HitmanCoop::DrawMissionTab(const coop::SessionStatus& p_Status) {
         const auto Row = [&](const char* p_Name, uint16_t coop::PlayerStats::*p_Field) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::TextWrapped("%s", p_Name);
+            Kit::Body("%s", p_Name);
             ImGui::TableNextColumn();
             ImGui::Text("%u", s_Ours.stats.*p_Field);
             ImGui::TableNextColumn();
@@ -1864,12 +1685,12 @@ void HitmanCoop::DrawMissionTab(const coop::SessionStatus& p_Status) {
 
     Kit::Caption("Worked out from both games' events the way the game scores it; the game's own score is final.");
 
-    SectionTitle(ICON_MD_EMOJI_EVENTS " Your co-op record");
-    ImGui::TextWrapped("%d missions together (%d as a Silent Assassin team), %s played together", s_Record.missions, s_Record.silentAssassins,
+    Kit::Heading("Your co-op record");
+    Kit::Body("%d missions together (%d as a Silent Assassin team), %s played together", s_Record.missions, s_Record.silentAssassins,
         Clock(s_Record.seconds).c_str());
-    ImGui::TextWrapped("Your part: %d kills (%d targets), %d knock-outs", s_Record.kills, s_Record.targets, s_Record.knockouts);
+    Kit::Body("Your part: %d kills (%d targets), %d knock-outs", s_Record.kills, s_Record.targets, s_Record.knockouts);
 
-    SectionTitle(ICON_MD_NOTIFICATIONS " Notifications");
+    Kit::Heading("What happened");
     DrawHistory();
 }
 
@@ -1885,10 +1706,10 @@ void HitmanCoop::DrawHistory() {
         for (auto s_It = s_History.rbegin(); s_It != s_History.rend(); ++s_It) {
             ImGui::TextDisabled("%s ago", Clock(s_Now - s_It->time).c_str());
             ImGui::SameLine();
-            const ImVec4 s_Colour = s_It->kind == SdkWorld::ToastKind::Warning ? s_Palette.bad : s_It->kind == SdkWorld::ToastKind::Partner ? c_Gold :
-                s_It->kind == SdkWorld::ToastKind::Chat ? c_Chat : c_White;
+            const ImVec4 s_Colour = s_It->kind == SdkWorld::ToastKind::Warning ? s_Palette.bad : s_It->kind == SdkWorld::ToastKind::Partner ||
+                s_It->kind == SdkWorld::ToastKind::Chat ? Kit::c_Partner : Kit::c_Paper;
             ImGui::PushStyleColor(ImGuiCol_Text, s_Colour);
-            ImGui::TextWrapped(s_It->count > 1 ? "%s  x%d" : "%s", s_It->text.c_str(), s_It->count);
+            Kit::Body(s_It->count > 1 ? "%s  x%d" : "%s", s_It->text.c_str(), s_It->count);
             ImGui::PopStyleColor();
         }
     }
@@ -1897,12 +1718,6 @@ void HitmanCoop::DrawHistory() {
 }
 
 bool HitmanCoop::DrawMenuAppearance() {
-    if (!ImGui::CollapsingHeader(ICON_MD_TUNE " Menu appearance")) {
-        m_MenuZoomEdit.Cancel();
-        m_MenuTextEdit.Cancel();
-        return false;
-    }
-
     const auto& s_Zoom = Kit::MenuScalePolicy::c_Menu;
     const auto& s_Text = Kit::MenuScalePolicy::c_Text;
     const auto* s_View = ImGui::GetMainViewport();
@@ -1916,7 +1731,7 @@ bool HitmanCoop::DrawMenuAppearance() {
         s_First = false;
         const bool s_Selected = m_WindowScale == s_Zoom.Value(s_Preset.percent);
         if (s_Selected)
-            ImGui::PushStyleColor(ImGuiCol_Button, Kit::c_Red);
+            ImGui::PushStyleColor(ImGuiCol_Text, Kit::c_You);
         if (ImGui::Button(s_Preset.label))
             s_Changed |= s_Zoom.Select(s_Preset.percent, m_WindowScale);
         if (s_Selected)
@@ -1928,7 +1743,7 @@ bool HitmanCoop::DrawMenuAppearance() {
 
     const Kit::MenuLayout s_Preview(s_View->Size.x, s_View->Size.y, m_MenuZoomEdit.Value(s_Zoom, m_WindowScale),
         m_MenuTextEdit.Value(s_Text, m_MenuTextScale));
-    Kit::Caption("%.0f px body text  /  %.0f x %.0f default window", s_Preview.fontPixels, s_Preview.initialWidth, s_Preview.initialHeight);
+    Kit::Caption("Text %.0f px, window %.0f x %.0f", s_Preview.fontPixels, s_Preview.initialWidth, s_Preview.initialHeight);
     if (s_Preview.fontPixels < Kit::MenuScalePolicy::c_ReadablePixels)
         Kit::StatusText(Kit::c_Gold, "Text may be hard to read at this size.");
 
@@ -1945,12 +1760,34 @@ bool HitmanCoop::DrawMenuAppearance() {
 void HitmanCoop::DrawSettingsTab() {
     bool s_Changed = false;
     const float s_Field = Kit::S(200.f);
+    // The sections at the left, the one picked at the right.
+    static constexpr const char* c_Sections[] = { "Playing together", "Overlay", "Marks", "Notifications", "Quick messages", "Connection", "This window",
+        "Log" };
+    static int s_Section = 0;
+    float s_ListWidth = 0.f;
 
-    if (ImGui::CollapsingHeader(ICON_MD_GROUPS " Playing together", ImGuiTreeNodeFlags_DefaultOpen)) {
+    for (const char* s_Name : c_Sections)
+        s_ListWidth = std::max(s_ListWidth, Kit::SideItemWidth(s_Name));
+
+    ImGui::BeginChild("##HitmanCoopSections", ImVec2(s_ListWidth, 0.f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.f, Kit::S(2.f)));
+
+    for (int i = 0; i < static_cast<int>(std::size(c_Sections)); ++i)
+        if (Kit::SideItem(c_Sections[i], s_Section == i))
+            s_Section = i;
+
+    ImGui::PopStyleVar();
+    ImGui::EndChild();
+    ImGui::SameLine(0.f, Kit::S(24.f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
+    ImGui::BeginChild("##HitmanCoopSection", ImVec2(0.f, 0.f));
+    ImGui::PopStyleVar();
+
+    if (s_Section == 0) {
         s_Changed |= Kit::WrappedCheckbox("Follow the host's mission when I start one at the same location", &m_FollowHost);
         s_Changed |= Kit::WrappedCheckbox("Pause my game too while my partner is in a menu", &m_PauseTogether);
         ImGui::BeginDisabled(!m_PauseTogether);
-        s_Changed |= Kit::WrappedCheckbox("...but not when they only look at their map, notebook or phone", &m_MapNoPause);
+        s_Changed |= Kit::WrappedCheckbox("But not when they only look at their map, notebook or phone", &m_MapNoPause);
         Kit::SameLineIfFits(Kit::StandardButtonWidth(ICON_MD_VISIBILITY " Preview the pause screen"));
 
         if (ImGui::SmallButton(ICON_MD_VISIBILITY " Preview the pause screen"))
@@ -1961,16 +1798,16 @@ void HitmanCoop::DrawSettingsTab() {
         s_Changed |= Kit::WrappedCheckbox("Sounds for my partner's messages, marks and warnings", &m_Sounds);
     }
 
-    if (ImGui::CollapsingHeader(ICON_MD_DASHBOARD " HUD and overlay")) {
-        s_Changed |= Kit::WrappedCheckbox("Show the co-op HUD", &m_ShowHud);
+    if (s_Section == 1) {
+        s_Changed |= Kit::WrappedCheckbox("Show the line about my partner (name, distance, ping)", &m_ShowHud);
         static constexpr const char* c_Corners[] = { "Top right", "Top left", "Bottom right", "Bottom left" };
-        s_Changed |= ImGui::Combo(Kit::FieldLabel("HUD position", s_Field).c_str(), &m_HudCorner, c_Corners, 4);
-        s_Changed |= ImGui::SliderFloat(Kit::FieldLabel("HUD size", s_Field).c_str(), &m_HudScale, 0.75f, 1.75f, "%.2fx");
-        s_Changed |= ImGui::SliderFloat(Kit::FieldLabel("HUD background", s_Field).c_str(), &m_HudOpacity, 0.f, 1.f, "%.2f");
+        s_Changed |= ImGui::Combo(Kit::FieldLabel("Where on the screen", s_Field).c_str(), &m_HudCorner, c_Corners, 4);
+        s_Changed |= ImGui::SliderFloat(Kit::FieldLabel("Size", s_Field).c_str(), &m_HudScale, 0.75f, 1.75f, "%.2fx");
+        s_Changed |= ImGui::SliderFloat(Kit::FieldLabel("Background", s_Field).c_str(), &m_HudOpacity, 0.f, 1.f, "%.2f");
         s_Changed |= Kit::WrappedCheckbox("Show my partner's name over their head", &m_ShowNameTag);
         s_Changed |= Kit::WrappedCheckbox("Show my partner in Instinct (purple, like the game shows its targets)", &m_ShowSilhouette);
         s_Changed |= Kit::WrappedCheckbox("Instinct is set to toggle in my game options (not hold)", &m_World.m_InstinctToggle);
-        s_Changed |= Kit::WrappedCheckbox("Show marks", &m_ShowMarks);
+        s_Changed |= Kit::WrappedCheckbox("Show our marks", &m_ShowMarks);
         s_Changed |= ImGui::SliderFloat(Kit::FieldLabel("Name tag and mark size", s_Field).c_str(), &m_OverlayScale, 0.75f, 2.f, "%.2fx");
         s_Changed |= Kit::WrappedCheckbox("Show the radar", &m_ShowRadar);
         Kit::SameLineIfFits(Kit::S(120.f));
@@ -1990,13 +1827,13 @@ void HitmanCoop::DrawSettingsTab() {
         s_Changed |= Kit::WrappedCheckbox("Distances in feet", &m_Feet);
     }
 
-    if (ImGui::CollapsingHeader(ICON_MD_PLACE " Marks")) {
+    if (s_Section == 2) {
         s_Changed |= ImGui::SliderInt(Kit::FieldLabel("Marks I can have at once", s_Field).c_str(), &m_MaxMarks, 1, 3);
         s_Changed |= ImGui::SliderInt(Kit::FieldLabel("Marks last (seconds)", s_Field).c_str(), &m_MarkSeconds, 10, 120);
-        Kit::Caption("Mark with the mark key (Hotkeys tab). Twice quickly: danger. Again later: take it back.");
+        Kit::Caption("Mark with the mark key (see Controls). Twice quickly: danger. Again later: take it back.");
     }
 
-    if (ImGui::CollapsingHeader(ICON_MD_NOTIFICATIONS " Notifications")) {
+    if (s_Section == 3) {
         s_Changed |= Kit::WrappedCheckbox("Show notifications", &m_ShowToasts);
         s_Changed |= ImGui::SliderFloat(Kit::FieldLabel("On screen for (seconds)", s_Field).c_str(), &m_ToastSeconds, 3.f, 20.f, "%.0f");
         s_Changed |= Kit::WrappedCheckbox("My partner's kills and knock-outs", &m_ToastKillFeed);
@@ -2005,7 +1842,7 @@ void HitmanCoop::DrawSettingsTab() {
         s_Changed |= Kit::WrappedCheckbox("Chat messages", &m_ToastChat);
     }
 
-    if (ImGui::CollapsingHeader(ICON_MD_CHAT " Quick messages")) {
+    if (s_Section == 4) {
         for (int i = 0; i < 8; ++i) {
             ImGui::PushID(i);
             ImGui::SetNextItemWidth(-FLT_MIN);
@@ -2021,7 +1858,7 @@ void HitmanCoop::DrawSettingsTab() {
         }
     }
 
-    if (ImGui::CollapsingHeader(ICON_MD_LAN " Connection")) {
+    if (s_Section == 5) {
         s_Changed |= ImGui::InputText(Kit::FieldLabel("Co-op server", s_Field * 1.5f).c_str(), m_RelayBuffer, sizeof(m_RelayBuffer), m_Streamer ? ImGuiInputTextFlags_Password : 0);
         HelpMarker("The relay server that hands out join codes (host[:port]). Empty: direct IP connections only.");
         s_Changed |= ImGui::InputInt(Kit::FieldLabel("Direct UDP port", s_Field).c_str(), &m_Port);
@@ -2033,9 +1870,14 @@ void HitmanCoop::DrawSettingsTab() {
         s_Changed |= Kit::WrappedCheckbox("Copy my join code to the clipboard when it arrives", &m_AutoCopyCode);
     }
 
-    s_Changed |= DrawMenuAppearance();
+    if (s_Section == 6)
+        s_Changed |= DrawMenuAppearance();
+    else {
+        m_MenuZoomEdit.Cancel();
+        m_MenuTextEdit.Cancel();
+    }
 
-    if (ImGui::CollapsingHeader(ICON_MD_DESCRIPTION " Log (for bug reports)")) {
+    if (s_Section == 7) {
         static constexpr const char* c_Levels[] = { "Errors only", "Warnings", "Normal", "Verbose (for bug hunting)", "Everything (very large)" };
         if (ImGui::Combo(Kit::FieldLabel("Log detail", s_Field * 1.5f).c_str(), &m_LogLevel, c_Levels, 5)) {
             CoopLog::SetLevel(static_cast<coop::LogLevel>(m_LogLevel));
@@ -2054,6 +1896,8 @@ void HitmanCoop::DrawSettingsTab() {
         HelpMarker("Off: addresses are written as 203.0.x.x, so the log is safe to post publicly.");
         Kit::Caption("mods\\HitmanCoop.log (the previous session's: HitmanCoop-previous.log)");
     }
+
+    ImGui::EndChild();
 
     if (s_Changed) {
         ApplySettings();
@@ -2130,14 +1974,14 @@ void HitmanCoop::DrawHotkeysTab() {
                 ImGui::TextUnformatted(s_Info.name);
 
             ImGui::TableNextColumn();
-            const std::string s_Name = Hotkeys::Name(Hotkeys::Get(s_Action));
+            const std::string s_Name = KeyLabel(s_Action);
 
             if (m_Capturing == i)
                 ImGui::TextColored(c_Gold, "Press a key... (Esc: cancel)");
             else if (s_Name.empty())
                 ImGui::TextDisabled("none");
             else if (s_Clash[i])
-                ImGui::TextColored(c_Red, "%s (twice!)", s_Name.c_str());
+                ImGui::TextColored(c_Red, "%s (used twice)", s_Name.c_str());
             else
                 ImGui::TextUnformatted(s_Name.c_str());
 
@@ -2189,25 +2033,25 @@ void HitmanCoop::DrawHotkeysTab() {
 }
 
 void HitmanCoop::DrawAboutTab(const coop::SessionStatus& p_Status) {
-    Kit::PushFont(Kit::Weight::Black, 1.3f);
-    ImGui::TextColored(c_Red, "STORY-KOOP %s", c_ModVersion);
+    Kit::PushFont(Kit::Weight::Black, 1.6f);
+    ImGui::TextUnformatted("HM Co-op");
     Kit::PopFont();
-    ImGui::TextColored(c_Gold, ICON_MD_STAR " Based on HITMAN Co-op by %s", c_Author);
+    ImGui::Text("Version %s, based on HITMAN Co-op by %s", c_ModVersion, c_Author);
     Kit::StatusText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), "Protocol %u, game %s, build for game %s.x",
         coop::kProtocolVersion, m_GameVersion.c_str(), c_GameTarget);
     ImGui::Spacing();
-    ImGui::TextWrapped("A fan-made two-player co-op mod for HITMAN World of Assassination. It isn't made, endorsed or supported by "
-                       "IO Interactive. Use it at your own risk.");
-    ImGui::TextWrapped("This is a changed version, not the official HITMAN Co-op, and it isn't made, supported or endorsed by %s. "
+    Kit::Body("A fan-made mod for playing HITMAN World of Assassination with two players. IO Interactive hasn't made, endorsed or "
+                       "supported it. Use it at your own risk.");
+    Kit::Body("This is a changed version, not the official HITMAN Co-op, and it isn't made, supported or endorsed by %s. "
                        "The original: https://github.com/JordanRodrigues021/hitman-coop", c_Author);
 
-    SectionTitle(ICON_MD_HELP " How to play");
-    ImGui::TextWrapped("1. Both players start a mission at the same location (one you both own).");
-    ImGui::TextWrapped("2. One player presses ~, opens CO-OP and clicks HOST. They get a join code.");
-    ImGui::TextWrapped("3. The other types the code under \"Join a friend\" and clicks JOIN. They're taken into the host's mission.");
-    ImGui::TextWrapped("4. Mark with the middle mouse button, chat in the Chat tab, use the number pad for quick messages. See Hotkeys.");
+    Kit::Heading("How to play");
+    Kit::Body("1. Both players start a mission at the same location (one you both own).");
+    Kit::Body("2. One of you opens this window (F2) and clicks Host. They get a code.");
+    Kit::Body("3. The other enters the code under \"Join a game\" and clicks Join. They are taken into the host's mission.");
+    Kit::Body("4. Mark with the middle mouse button, chat on the Chat page, use the number pad for quick messages. All keys are under Controls.");
 
-    SectionTitle(ICON_MD_SYSTEM_UPDATE " Updates");
+    Kit::Heading("Updates");
 
     if (ImGui::Checkbox("Switch back to the original mod's releases", &m_AutoUpdate))
         SaveSettings();
@@ -2235,11 +2079,11 @@ void HitmanCoop::DrawAboutTab(const coop::SessionStatus& p_Status) {
 
         if (!s_Notes.empty()) {
             ImGui::Text("What's new in %s:", c_ModVersion);
-            ImGui::TextWrapped("%s", s_Notes.c_str());
+            Kit::Body("%s", s_Notes.c_str());
         }
     }
 
-    SectionTitle(ICON_MD_BUILD " Support");
+    Kit::Heading("If something goes wrong");
 
     if (ImGui::Button(ICON_MD_BUG_REPORT " Copy diagnostics"))
         ImGui::SetClipboardText(Diagnostics(p_Status).c_str());
@@ -2254,14 +2098,14 @@ void HitmanCoop::DrawAboutTab(const coop::SessionStatus& p_Status) {
         "(Retail\\mods\\HitmanCoop-reports) and shows it. Send that zip with your bug report, from both players' PCs.");
 
     if (const std::string s_Report = BugReportResult(); !s_Report.empty())
-        ImGui::TextWrapped("%s", s_Report.c_str());
+        Kit::Body("%s", s_Report.c_str());
     Kit::Caption("Game patches: %s", CrashGuards::Report().c_str());
 }
 
 // Everything a bug report needs, for the clipboard (no addresses: it may be posted publicly).
 std::string HitmanCoop::Diagnostics(const coop::SessionStatus& p_Status) {
     std::ostringstream s_Out;
-    s_Out << "Story-Koop " << c_ModVersion << " (protocol " << coop::kProtocolVersion << "), game " << m_GameVersion << ", build for game " << c_GameTarget << ".x\n";
+    s_Out << "HM Co-op " << c_ModVersion << " (protocol " << coop::kProtocolVersion << "), game " << m_GameVersion << ", build for game " << c_GameTarget << ".x\n";
     s_Out << "Game patches: " << CrashGuards::Report() << "\n";
     s_Out << "Scene clear hook: " << (SceneClearHook::Installed() ? "on" : "off (no stand-in)") << "\n";
     s_Out << "Pause control: " << (GamePause::Available() ? "found" : "not found") << "\n";
@@ -2348,7 +2192,7 @@ void HitmanCoop::DrawWindow(const coop::SessionStatus& p_Status, bool p_InMissio
     Kit::PushTheme();
     Kit::PushFont(Kit::Weight::Regular, 1.f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
-    const bool s_Open = ImGui::Begin("Story-Koop###HitmanCoopWindow", &m_ShowWindow, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar |
+    const bool s_Open = ImGui::Begin("HM Co-op###HitmanCoopWindow", &m_ShowWindow, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar |
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
 
@@ -2366,102 +2210,66 @@ void HitmanCoop::DrawWindow(const coop::SessionStatus& p_Status, bool p_InMissio
         m_MenuWindow.Observe(s_Viewport, s_Layout, { s_Pos.x, s_Pos.y, s_Size.x, s_Size.y });
 
         ImDrawList* s_List = ImGui::GetWindowDrawList();
-        const float s_TopH = Kit::S(66.f);
-        const float s_NavW = Kit::S(214.f);
+        const float s_Base = Kit::FontPixels();
+        const float s_Pad = Kit::S(24.f);
+        const float s_TitleH = std::max(Kit::S(58.f), s_Base * 2.6f);
+        const float s_TabH = std::max(Kit::S(40.f), s_Base * 2.f);
+        const float s_FootH = s_Base * 0.75f + Kit::S(16.f);
 
-        // ---- The top bar: the mark, the name, where things stand, close.
-        s_List->AddRectFilled(s_Pos, ImVec2(s_Pos.x + s_Size.x, s_Pos.y + s_TopH), Kit::Col(ImVec4(0.f, 0.f, 0.f, 0.55f)));
-        s_List->AddRectFilled(s_Pos, ImVec2(s_Pos.x + Kit::S(6.f), s_Pos.y + s_TopH), Kit::Col(Kit::c_Red));
-        s_List->AddLine(ImVec2(s_Pos.x, s_Pos.y + s_TopH), ImVec2(s_Pos.x + s_Size.x, s_Pos.y + s_TopH), Kit::Col(ImVec4(1.f, 1.f, 1.f, 0.08f)));
+        // ---- The top: the name, the two of you and how you are connected, close.
+        const float s_NameSize = s_Base * 1.5f;
+        ImFont* s_NameFont = Kit::Font(Kit::Weight::Black);
+        s_List->AddRectFilled(s_Pos, ImVec2(s_Pos.x + s_Size.x, s_Pos.y + s_TitleH + s_TabH), Kit::Col(Kit::c_Slate), Kit::S(10.f), ImDrawFlags_RoundCornersTop);
+        s_List->AddText(s_NameFont, s_NameSize, ImVec2(s_Pos.x + s_Pad, s_Pos.y + (s_TitleH - s_NameSize) * 0.5f), Kit::Col(Kit::c_Paper), "HM Co-op");
         {
-            const float s_Base = Kit::FontPixels();
-            // The mark, and under it (placed by the mark's real height, so they never touch) who made it.
-            const float s_MarkSize = s_Base * 1.45f;
-            const float s_MarkY = s_Pos.y + (s_TopH - s_MarkSize - s_Base * 0.62f - Kit::S(5.f)) * 0.5f;
-            Kit::SpacedText(s_List, Kit::Font(Kit::Weight::Black), s_MarkSize, ImVec2(s_Pos.x + Kit::S(24.f), s_MarkY), Kit::Col(Kit::c_Paper),
-                "CO-OP", Kit::S(5.f));
-            const std::string s_Under = "STORY-KOOP " + std::string(c_ModVersion) + "   BASED ON HITMAN CO-OP BY " + Kit::Upper(c_Author);
-            Kit::SpacedText(s_List, Kit::Font(Kit::Weight::Medium), s_Base * 0.62f, ImVec2(s_Pos.x + Kit::S(25.f), s_MarkY + s_MarkSize + Kit::S(5.f)),
-                Kit::Col(Kit::c_Muted), s_Under, Kit::S(1.6f));
-
-            ImVec4 s_Colour;
-            std::string s_Text;
-            StatusLine(p_Status, p_InMission, s_Colour, s_Text);
-
-            if (p_Status.state == coop::SessionState::Connected) {
-                char s_Ping[32];
-                std::snprintf(s_Ping, sizeof(s_Ping), "   %.0f ms", p_Status.stats.pingMs);
-                s_Text += s_Ping;
-            }
-
-            ImFont* s_Font = Kit::Font(Kit::Weight::Medium);
-            const float s_Fs = s_Base * 0.8f;
-            const float s_Right = s_Pos.x + s_Size.x - Kit::S(80.f);
-            const float s_BylineWidth = Kit::SpacedWidth(s_Font, s_Base * 0.62f, s_Under, Kit::S(1.6f));
-            const float s_Available = std::max(0.f, s_Right - s_Pos.x - Kit::S(55.f) - s_BylineWidth);
-            const float s_TextW = std::min({ s_Font->CalcTextSizeA(s_Fs, FLT_MAX, 0.f, s_Text.c_str()).x, s_Size.x * 0.42f, s_Available });
-            const float s_Y = s_Pos.y + (s_TopH - s_Fs) * 0.5f;
-            s_List->AddCircleFilled(ImVec2(s_Right - s_TextW - Kit::S(14.f), s_Y + s_Fs * 0.5f), Kit::S(4.5f), Kit::Col(s_Colour));
-            const ImVec4 s_Clip(s_Right - s_TextW, s_Y, s_Right, s_Y + s_Fs * 1.4f);
-            s_List->AddText(s_Font, s_Fs, ImVec2(s_Right - s_TextW, s_Y), Kit::Col(Kit::c_Paper), s_Text.c_str(), nullptr, 0.f, &s_Clip);
-
-            ImGui::SetCursorScreenPos(ImVec2(s_Pos.x + s_Size.x - Kit::S(52.f), s_Pos.y + Kit::S(15.f)));
+            const Kit::Link s_Link = LinkOf(p_Status);
+            const std::string s_You = m_NameBuffer[0] ? m_NameBuffer : "You";
+            const std::string s_Partner = s_Link == Kit::Link::None ? "Nobody yet" : s_Link == Kit::Link::Waiting || p_Status.peerName.empty() ?
+                (p_Status.state == coop::SessionState::Connecting ? "Connecting" : "Waiting") : p_Status.peerName;
+            const float s_From = s_Pos.x + s_Pad + s_NameFont->CalcTextSizeA(s_NameSize, FLT_MAX, 0.f, "HM Co-op").x + Kit::S(24.f);
+            const float s_To = s_Pos.x + s_Size.x - Kit::S(68.f);
+            const float s_Width = Kit::Pair(nullptr, {}, s_Base * 1.05f, s_To - s_From, s_Link, s_You, s_Partner);
+            Kit::Pair(s_List, ImVec2(s_To - s_Width, s_Pos.y + (s_TitleH - s_Base * 1.05f) * 0.5f), s_Base * 1.05f, s_To - s_From, s_Link, s_You, s_Partner);
+            ImGui::SetCursorScreenPos(ImVec2(s_Pos.x + s_Size.x - Kit::S(54.f), s_Pos.y + (s_TitleH - Kit::S(36.f)) * 0.5f));
 
             if (Kit::Button(ICON_MD_CLOSE "##HitmanCoopClose", Kit::Style::Ghost, Kit::S(40.f), Kit::S(36.f)))
                 m_ShowWindow = false;
         }
 
-        // ---- The side menu.
-        ImGui::SetCursorScreenPos(ImVec2(s_Pos.x, s_Pos.y + s_TopH + 1.f));
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.f, 0.f, 0.f, 0.32f));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Kit::S(10.f), Kit::S(14.f)));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.f, Kit::S(3.f)));
-        ImGui::BeginChild("##HitmanCoopNav", ImVec2(s_NavW, 0.f), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
+        // ---- The pages.
         {
+            static constexpr const char* c_Pages[] = { "Play", "Chat", "Mission", "Settings", "Controls", "About" };
             const size_t s_Unread = m_World.PartnerChatCount() - std::min(m_ChatSeen, m_World.PartnerChatCount());
-            struct Entry {
-                const char* icon;
-                const char* label;
-                int badge;
-            };
-            const Entry s_Entries[] = {
-                { ICON_MD_SPORTS_ESPORTS, "Play", 0 },
-                { ICON_MD_CHAT, "Chat", static_cast<int>(s_Unread) },
-                { ICON_MD_ASSIGNMENT, "Mission", 0 },
-                { ICON_MD_TUNE, "Settings", 0 },
-                { ICON_MD_KEYBOARD, "Controls", 0 },
-                { ICON_MD_INFO, "About", 0 },
-            };
+            ImGui::SetCursorScreenPos(ImVec2(s_Pos.x + s_Pad - Kit::S(12.f), s_Pos.y + s_TitleH));
 
-            for (int i = 0; i < static_cast<int>(std::size(s_Entries)); ++i)
-                if (Kit::NavItem(s_Entries[i].icon, s_Entries[i].label, m_Page == i, s_Entries[i].badge) && m_Page != i) {
+            for (int i = 0; i < static_cast<int>(std::size(c_Pages)); ++i) {
+                if (i > 0)
+                    ImGui::SameLine(0.f, Kit::S(4.f));
+
+                if (Kit::Tab(c_Pages[i], m_Page == i, s_TabH, i == 1 ? static_cast<int>(s_Unread) : 0) && m_Page != i) {
                     m_Page = i;
                     SaveSettings(); // the window reopens on this page
                 }
-
-            // At the bottom: who you are, and where things stand.
-            const float s_FooterH = Kit::S(58.f);
-            const float s_Avail = ImGui::GetContentRegionAvail().y;
-
-            if (s_Avail > s_FooterH) {
-                ImGui::Dummy(ImVec2(0.f, s_Avail - s_FooterH));
-                Kit::Rule();
-                Kit::PushFont(Kit::Weight::Bold, 0.78f);
-                ImGui::TextDisabled("%s", Kit::Upper(m_NameBuffer[0] ? m_NameBuffer : "Agent").c_str());
-                Kit::PopFont();
-                Kit::PushFont(Kit::Weight::Regular, 0.78f);
-                ImGui::TextDisabled("%s", SteamLink::Available() ? (ICON_MD_CHECK " Steam: " + SteamLink::SelfName()).c_str() : "Steam: off");
-                Kit::PopFont();
             }
         }
-        ImGui::EndChild();
-        ImGui::PopStyleVar(2);
-        ImGui::PopStyleColor();
+
+        // ---- The foot: whose work this is based on, always in view.
+        {
+            const float s_Fs = s_Base * 0.75f;
+            const float s_Y = s_Pos.y + s_Size.y - s_FootH + Kit::S(6.f);
+            ImFont* s_Font = Kit::Font(Kit::Weight::Regular);
+            const std::string s_Version = c_ModVersion;
+            const float s_VersionWidth = s_Font->CalcTextSizeA(s_Fs, FLT_MAX, 0.f, s_Version.c_str()).x;
+            const float s_Room = s_Size.x - 2.f * s_Pad - s_VersionWidth - Kit::S(16.f);
+            const std::string s_Credit = "Unofficial, based on HITMAN Co-op by " + std::string(c_Author);
+            s_List->AddText(s_Font, s_Fs, ImVec2(s_Pos.x + s_Pad, s_Y), Kit::Col(Kit::c_Muted), Kit::Fit(s_Font, s_Fs, s_Credit, s_Room).c_str());
+            s_List->AddText(s_Font, s_Fs, ImVec2(s_Pos.x + s_Size.x - s_Pad - s_VersionWidth, s_Y), Kit::Col(Kit::c_Muted), s_Version.c_str());
+        }
 
         // ---- The page.
-        ImGui::SameLine(0.f, 0.f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Kit::S(26.f), Kit::S(20.f)));
-        ImGui::BeginChild("##HitmanCoopPage", ImVec2(0.f, 0.f), ImGuiChildFlags_AlwaysUseWindowPadding);
+        ImGui::SetCursorScreenPos(ImVec2(s_Pos.x, s_Pos.y + s_TitleH + s_TabH));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(s_Pad, Kit::S(18.f)));
+        ImGui::BeginChild("##HitmanCoopPage", ImVec2(0.f, std::max(1.f, s_Size.y - s_TitleH - s_TabH - s_FootH)), ImGuiChildFlags_AlwaysUseWindowPadding);
         ImGui::PopStyleVar();
 
         const float s_FontSize = ImGui::GetFontSize();
@@ -2472,18 +2280,7 @@ void HitmanCoop::DrawWindow(const coop::SessionStatus& p_Status, bool p_InMissio
             m_LastMenuFontSize = s_FontSize;
         }
 
-        static constexpr const char* c_Titles[] = { "Play together", "Chat", "Mission", "Settings", "Controls", "About" };
-        const char* s_Subtitle = nullptr;
-        std::string s_SubtitleText;
-
-        if (m_Page == 0) {
-            s_SubtitleText = p_Status.state == coop::SessionState::Connected ? "You're in a session. Teamwork and connection below." :
-                p_Status.role == coop::SessionRole::Host ? "Your session is open." : "Host a session, or join a friend's.";
-            s_Subtitle = s_SubtitleText.c_str();
-        }
-
-        Kit::Title(c_Titles[std::clamp(m_Page, 0, 5)], s_Subtitle);
-        DrawHeader(p_Status, p_InMission);
+        DrawHeader(p_Status);
 
         switch (m_Page) {
             case 1: DrawChatTab(p_Status); break;
