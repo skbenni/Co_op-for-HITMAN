@@ -2301,6 +2301,8 @@ void HitmanCoop::RunTestChannel(double p_Now) {
             m_Test.Trace(m_World.ItemTest(s_Verb == "itemtake"));
         else if (s_Verb == "itemdump")
             m_Test.Trace(m_World.ItemOwnersTest());
+        else if (s_Verb == "giveitem")
+            m_Test.Trace(m_World.GiveItemTest(s_Arg));
         else if (s_Verb == "helditems")
             m_Test.Trace(m_World.HeldItemsTest());
         else if (s_Verb == "standinitem")
@@ -3060,6 +3062,8 @@ DEFINE_PLUGIN_DETOUR(
             m_World.NoteItemPickup(s_Json);
         else if (s_Name == "BodyHidden")
             m_World.NoteBodyHidden(s_Json);
+        else if (s_Name == "IntroCutEnd")
+            m_World.NoteIntroOver();
 
         if (!m_Session || !m_Session->Active()) {
             if (s_Name == "Pacify" || s_Name == "Kill")

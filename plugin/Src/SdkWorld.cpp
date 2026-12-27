@@ -276,7 +276,7 @@ void SdkWorld::LetGoOfScene() {
     m_PendingVoices.clear();
     m_OutgoingVoices.clear();
     m_PendingKit.reset();
-    m_KitReadyAt = -1.0;
+    m_KitReadyAt = m_IntroOverAt = -1.0;
     m_LocalQuestItems.clear();
     m_ToldQuestItems.clear();
     m_PeerQuestItems.clear();
@@ -10288,10 +10288,18 @@ bool SdkWorld::GetLocalKit(coop::PlayerKit& p_Out) const {
 
 void SdkWorld::ApplyKit(const coop::PlayerKit& p_Kit, bool p_Place) {
     m_PendingKit = { p_Kit, p_Place };
+
+    if (m_IntroOverAt < 0.0)
+        Notify("You get your outfit and items back once the intro is over. You can skip it.");
 }
 
 void SdkWorld::UpdateKit(bool p_Playing) {
     if (!m_PendingKit || !m_InScene || !p_Playing || m_Now - m_SceneReadyAt < 2.0 || !LoadItemRepository())
+        return;
+
+    // Not during the intro: it puts 47 at the start in his suit when it ends, and what he was given
+    // before that can't be used. Without its event, after longer than any intro.
+    if (m_IntroOverAt < 0.0 ? m_Now - m_SceneReadyAt < 120.0 : m_Now - m_IntroOverAt < 0.5)
         return;
 
     const auto s_Player = SDK()->GetLocalPlayer();
@@ -10341,6 +10349,20 @@ void SdkWorld::UpdateKit(bool p_Playing) {
         m_Trace(s_Text);
 
     Notify("You got your outfit and items back.");
+}
+
+std::string SdkWorld::GiveItemTest(const std::string& p_Arg) {
+    std::istringstream s_In(p_Arg);
+    int s_Type = 0;
+    std::string s_Id;
+
+    if (!(s_In >> s_Type >> s_Id) || s_Type < 0 || s_Type > 4)
+        return "giveitem: <type 0-4> <repository id>";
+
+    auto* s_Inventory = PlayerInventory();
+    const bool s_Made = s_Inventory && RequestQuestItem(s_Inventory, ZRepositoryID(ZString(s_Id)), {}, {},
+        static_cast<ZCharacterSubcontrollerInventory::ECreateItemType>(s_Type));
+    return "giveitem: type " + std::to_string(s_Type) + (s_Made ? " +" : " no ") + s_Id;
 }
 
 std::string SdkWorld::PartnerDisguise() const {

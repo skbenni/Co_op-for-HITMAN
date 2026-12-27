@@ -8,12 +8,15 @@
 //   HitmanCoop-NetTest.exe bot <address[:port]> [command file]   fake friend for in-game testing
 //   ... host --share <game's Runtime folder>   a host in the menus, for
 //                                          this PC only, who has custom missions to give
+//   ... host --save <co-op save> <command file>   a host for this PC only who plays that save, and
+//                                          loads it again for each "load" in the file
 // A 6-character join code works wherever an address does; it goes through the co-op server.
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -30,6 +33,7 @@
 #include <timeapi.h>
 
 #include "../tests/FakeWorld.h"
+#include "coop/CoopSave.h"
 #include "coop/MissionShare.h"
 #include "coop/RelaySocket.h"
 #ifdef COOP_DRAG_REPLAY
@@ -88,6 +92,9 @@ std::string g_RelayServer = COOP_DEFAULT_RELAY;
 // "--share": the game folder whose custom missions the host offers.
 std::string g_ShareRuntime;
 
+// "--save": a co-op save the host plays, and loads again for each "load" in the file after it.
+std::string g_SaveFile, g_HostCommands;
+
 struct Link {
     std::unique_ptr<IDatagramSocket> socket;
     std::shared_ptr<const RelayState> relay; // outlives the socket, which the session owns
@@ -98,7 +105,7 @@ struct Link {
 
 // Host: a direct UDP port, plus a join code from the relay server when one is configured.
 bool OpenHost(uint16_t p_Port, Link& p_Link, std::string& p_Error) {
-    auto s_Udp = UdpSocket::Open(p_Port, p_Error, !g_ShareRuntime.empty());
+    auto s_Udp = UdpSocket::Open(p_Port, p_Error, !g_ShareRuntime.empty() || !g_SaveFile.empty());
 
     if (!s_Udp)
         return false;
@@ -201,9 +208,22 @@ int Run(bool p_Host, const std::string& p_Address, uint16_t p_Port) {
     s_Config.gameVersion = "";   // not a game: no version warning on either side
     Session s_Session(s_World, s_Config);
 
+    std::optional<CoopSave> s_Save;
+    double s_SaveLoadAt = -1.0;
+
+    if (p_Host && !g_SaveFile.empty()) {
+        std::ifstream s_In(g_SaveFile, std::ios::binary);
+        s_Save = CoopSave::Read({ std::istreambuf_iterator<char>(s_In), {} });
+
+        if (!s_Save) {
+            std::printf("Can't read the save %s\n", g_SaveFile.c_str());
+            return 2;
+        }
+    }
+
     if (p_Host) {
         if (g_ShareRuntime.empty())
-            s_World.LoadScene(c_TestScene, c_NpcCount, 0.f);
+            s_World.LoadScene(s_Save ? SceneDesc { s_Save->scene, {}, "" } : c_TestScene, s_Save ? 0 : c_NpcCount, 0.f);
 
         s_Session.Host(std::move(s_Link.socket));
 
@@ -255,7 +275,44 @@ int Run(bool p_Host, const std::string& p_Address, uint16_t p_Port) {
         const float s_Offset = p_Host ? 0.f : 10.f;
         s_World.player.pos = { s_Offset + 3.f * std::cos(s_Angle), 0.f, 3.f * std::sin(s_Angle) };
 
-        if (p_Host) {
+        if (s_Save) {
+            s_World.player = s_Save->host;
+            std::string s_Command;
+
+            if (std::ifstream s_In(g_HostCommands); s_In && std::getline(s_In, s_Command)) {
+                s_In.close();
+                std::remove(g_HostCommands.c_str());
+            }
+
+            // The guest's own version of the mission, with its bricks.
+            const auto s_Theirs = s_Session.Status().peerScene;
+            const bool s_Adopt = s_World.inScene && s_Theirs.scene == s_Save->scene && !s_World.scene.SameAs(s_Theirs);
+
+            if (s_Command == "load" || s_Adopt) {
+                std::printf(s_Adopt ? "Taking the guest's mission.\n" : "Loading the save.\n");
+                const SceneDesc s_Scene = s_Adopt ? s_Theirs : s_World.scene;
+                s_World.UnloadScene();
+                s_World.scene = s_Scene;
+                s_Session.OnLocalSceneUnloaded();
+                s_SaveLoadAt = s_Now + (s_Adopt ? 0.0 : 5.5);
+
+                if (!s_Adopt)
+                    s_Session.NotifyBusy(s_Now, 90, LoadStage_Loading, s_Scene.scene);
+            }
+
+            if (s_SaveLoadAt >= 0.0 && s_Now >= s_SaveLoadAt) {
+                s_SaveLoadAt = -1.0;
+                s_World.LoadScene(SceneDesc(s_World.scene), 0, 0.f);
+
+                if (!s_Adopt) {
+                    s_Session.OnLocalSaveLoaded(s_Save->scene);
+                    s_Session.RestoreSave(*s_Save);
+                }
+
+                s_Session.OnLocalSceneLoaded();
+            }
+        }
+        else if (p_Host) {
             s_World.StepNpcs(s_Dt);
         }
         else {
@@ -1373,6 +1430,10 @@ int main(int argc, char** argv) {
             g_RelayServer = std::string(argv[++i]) == "none" ? "" : argv[i];
         else if (std::string(argv[i]) == "--share" && i + 1 < argc)
             g_ShareRuntime = argv[++i];
+        else if (std::string(argv[i]) == "--save" && i + 2 < argc) {
+            g_SaveFile = argv[++i];
+            g_HostCommands = argv[++i];
+        }
         else if (std::string(argv[i]) == "--seconds" && i + 1 < argc)
             g_TestLength = std::max(1.0, std::atof(argv[++i]));
         else

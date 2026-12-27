@@ -56,6 +56,8 @@ public:
     bool GetLocalKit(coop::PlayerKit& p_Out) const override;
     void ApplyKit(const coop::PlayerKit& p_Kit, bool p_Place) override;
     void UpdateKit(bool p_Playing);
+    // The game's IntroCutEnd event: sent once 47 is the player's, after a start, a restart and a load.
+    void NoteIntroOver() { m_IntroOverAt = m_Now; }
     void ShowRemoteAvatar(const coop::Transform& p_Xf, const std::optional<coop::Transform>& p_AnimatedRoot = {}) override;
     void HideRemoteAvatar() override;
     void SetRemoteOutfit(const coop::OutfitDesc& p_Outfit) override;
@@ -101,6 +103,7 @@ public:
     std::map<std::string, int> CarriedItems() const;
     std::optional<std::pair<coop::PlayerKit, bool>> m_PendingKit;
     double m_KitReadyAt = -1.0; // the items asked for have streamed in by then
+    double m_IntroOverAt = -1.0;
     void ShowNpcPose(uint64_t p_Id, const coop::Pose& p_Pose) override;
     void ClearNpcPose(uint64_t p_Id) override;
     void WatchNpcPoses(const std::vector<uint64_t>& p_Ids) override;
@@ -786,6 +789,7 @@ public:
     std::string ProbeTest(const std::string& p_Arg);
     std::string PinTest(const std::string& p_Arg);
     std::string GotoTest(const std::string& p_Arg);
+    std::string GiveItemTest(const std::string& p_Arg);
     std::string PickupTest(const std::string& p_Arg);
     // The Kill or Pacify event of the partner's victim came: its repository id (which later events
     // name it by) is kept, for an NPC with a name of its own. A crowd's "John Doe" is waited for
