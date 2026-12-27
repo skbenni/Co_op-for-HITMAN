@@ -5,11 +5,11 @@
 **Play the HITMAN World of Assassination story missions with a friend.**
 
 [![Game version](https://img.shields.io/badge/HITMAN-3.300.1%20(latest)-c8102e)](#installation)
-[![Release](https://img.shields.io/badge/release-0.15.0--hm1-4fb3ff)](../../releases)
+[![Release](https://img.shields.io/badge/release-0.15.0--hm2-4fb3ff)](../../releases)
 [![Platform](https://img.shields.io/badge/Windows-Steam%20%7C%20Epic-555)](#installation)
 [![License](https://img.shields.io/badge/license-GPL--3.0%20with%20additional%20terms-555)](LICENSE)
 
-**[Download](../../releases/tag/v0.15.0-hm1)** | [Installation](#installation) | [What we added](#what-we-added) | [Extra missions](#extra-missions)
+**[Download](../../releases/tag/v0.15.0-hm2)** | [Installation](#installation) | [What we added](#what-we-added) | [Extra missions](#extra-missions)
 
 <img src="docs/media/hero.jpg" alt="Two Agent 47s on a street in Budapest, with the partner's name tag, status line and radar" width="100%">
 
@@ -46,6 +46,14 @@ All clips were recorded in the real game, with a test bot as the second player.
 
 </div>
 
+<div align="center">
+
+**Your friend gets your custom mission by itself**
+
+<img src="docs/media/mission-sharing.jpg" alt="The friend is asked whether to download the host's custom mission; the host's screen waits for them" width="664">
+
+</div>
+
 The version warning in the window appears because the test bot reports a shorter version number.
 
 ## What we added
@@ -62,6 +70,7 @@ This is what changed since then:
 | **Menus** | One player's menu paused both games | The other player keeps playing (you can switch this back in the settings) |
 | **Mission items** | Lost if the partner couldn't take them within 10 seconds | They wait until the partner can |
 | **Mission steps** | Could be dropped when many zone messages came in | They have their own message limit |
+| **Custom missions** | Both players had to install them | **The guest gets them from the host**: one click, one automatic restart, then back to the host, who waits meanwhile |
 | **Look** | The original window and overlay | New window, status line, notices and pause screen, with fixed colours: blue is you, purple is your partner, gold means waiting, red means a problem |
 
 Also changed:
@@ -87,7 +96,8 @@ The original's 0.16.0 beta also improves Sniper Assassin and Freelancer. Those c
 | Saving, loading, restarting | Two real players |
 | Leaving and rejoining | A whole mission up to the exit |
 | Kills and mission targets for both players | Most mission stories |
-| Bodies, outfits and items | |
+| Bodies, outfits and items | How fast a mission downloads over Steam |
+| Getting a custom mission from the host, including the restart and coming back | |
 
 **Known problems:** a moved body can lie up to about 1 m off, and the mod sends some unneeded door messages.
 Please back up your saves before you play.
@@ -98,7 +108,7 @@ You need Windows, the Steam or Epic version of the game, and game version 3.300.
 **Both players need exactly the same mod version.**
 
 1. Close HITMAN and remove other co-op mods.
-2. Download the ZIP from the [release page](../../releases/tag/v0.15.0-hm1) and unpack it.
+2. Download the ZIP from the [release page](../../releases/tag/v0.15.0-hm2) and unpack it.
 3. Copy the **contents** of the `Retail` folder into `...\HITMAN 3\Retail`.
    If there is already a `mods.ini`, keep it and only add the line `[HitmanCoop]`.
 
@@ -121,7 +131,22 @@ Saves made before version story5 don't contain it.
 The mod also runs in **Traditions of the Trade 1.0.0** by TEAM TRADITIONS: three new missions in a hotel in Budapest.
 You need to own the Bangkok location. The missions are not part of this project and are not included here.
 
-Both players install them, with the game closed:
+**Only the host installs them.** When a friend without them joins, the game asks whether to download them:
+
+- Traditions of the Trade is a 349 MB download straight from the host's PC and needs 1.5 GB on the disk.
+  Over Steam it runs as fast as the connection allows. Over a join code it takes about 12 minutes, because the server limits the speed.
+- Then HITMAN restarts once by itself and goes back to the host. If the host starts the mission before that, it waits.
+  On Epic, the friend starts the game again themselves.
+- Every file is checked before it is used. No original game files are sent, only what the mission adds or changes.
+- To get rid of them: **F2 > Settings > Playing together > Remove**, then start HITMAN again.
+- It doesn't work if the friend already has other missions or mods from Simple Mod Framework. The game says so then.
+
+Only take missions from people you know, and only share missions whose authors allow it (Traditions of the Trade is LGPL-3.0).
+
+The friend also has to play offline to see Budapest. The mission's authors describe it like this: in the game's options, go to
+Privacy, choose Opt-out, log in again and decline.
+
+The host installs them like this, with the game closed:
 
 1. Get [Simple Mod Framework 3](https://github.com/hitman-rs/simple-mod-framework/releases) (`Windows.zip`), unpack it into a
    new folder inside the game folder, for example `...\HITMAN 3\Simple Mod Framework`, and start it.

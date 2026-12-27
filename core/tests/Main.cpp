@@ -5,6 +5,7 @@
 #include "TestFramework.h"
 
 int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash shows which test it was
     const char* s_Filter = argc > 1 ? argv[1] : nullptr;
     int s_Ran = 0;
     int s_FailedCases = 0;

@@ -77,7 +77,9 @@ static std::string ToLowerCopy(std::string p_Value) {
     return p_Value;
 }
 
-HitmanCoop::HitmanCoop() = default;
+HitmanCoop::HitmanCoop() {
+    ApplyShare();
+}
 
 // Reads through a null pointer, under SEH: true when the fault was caught (the test channel's
 // guardtest: the crash handler must report it as one the mod caught, and the game goes on).
@@ -378,6 +380,8 @@ void HitmanCoop::Init() {
     Hooks::ZGameUIManagerEntity_TryOpenMenu->AddDetour(this, &HitmanCoop::OnTryOpenMenu);
     Hooks::ZSaveSlotManager_QuickSave->AddDetour(this, &HitmanCoop::OnQuickSave);
     Hooks::ZApplicationEngineWin32_OnMainWindowActivated->AddDetour(this, &HitmanCoop::OnWindowActivated);
+    if (Hooks::ZUserChannelContractsProxyBase_GetForPlay2)
+        Hooks::ZUserChannelContractsProxyBase_GetForPlay2->AddDetour(this, &HitmanCoop::OnGetForPlay);
     // The script sync (WorldScript.h). [sync] scripted_actions = false: watched, never shared.
     WorldScript::SetShared(GetSettingBool("sync", "scripted_actions", true));
     Hooks::SignalOutputPin->AddDetour(this, &HitmanCoop::OnSignalOutputPin);
@@ -1500,6 +1504,9 @@ void HitmanCoop::ProcessCommands(double p_Now) {
             continue;
         }
 
+        if (ShareCommand(s_Command, p_Now))
+            continue;
+
         if (s_Command.kind == Command::Kind::ReadyCheck) {
             ReadyCheck(p_Now);
             continue;
@@ -1611,6 +1618,9 @@ void HitmanCoop::ProcessCommands(double p_Now) {
 
             if (m_LoadedSave && m_World.IsInScene())
                 m_Session->RestoreSave(*m_LoadedSave);
+
+            m_Session->SetSharePack(m_SharePack);
+            StartSharePack();
         }
         else {
             std::string s_Code;
@@ -1939,6 +1949,7 @@ void HitmanCoop::OnFrameUpdate(const SGameUpdateEvent& p_UpdateEvent) {
     UpdateBusy(s_Now, s_FrameGap);
     UpdateHotkeys(s_Now);
     UpdateReconnect(s_Now);
+    UpdateShare(s_Now);
     m_World.UpdateMarks();
     m_World.UpdatePartnerGlow(m_ShowSilhouette);
     m_World.UpdatePeerAlerts();
@@ -2077,6 +2088,13 @@ void HitmanCoop::RunTestChannel(double p_Now) {
             m_Commands.push_back({ Command::Kind::Join, s_Arg, 0, "Test client", m_RelayBuffer });
         else if (s_Verb == "leave")
             m_Commands.push_back({ Command::Kind::Leave });
+        else if (s_Verb == "share") {
+            // The buttons of a mission from the host.
+            using Kind = Command::Kind;
+            const Kind s_Kind = s_Arg == "yes" ? Kind::ShareAccept : s_Arg == "no" ? Kind::ShareDecline : s_Arg == "restart" ? Kind::ShareRestart :
+                s_Arg == "later" ? Kind::ShareLater : s_Arg == "remove" ? Kind::ShareRemove : Kind::ShareSkip;
+            m_Commands.push_back({ s_Kind });
+        }
         else if (s_Verb == "relay")
             strncpy_s(m_RelayBuffer, s_Arg.c_str(), _TRUNCATE);
         else if (s_Verb == "mark")

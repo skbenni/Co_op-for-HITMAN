@@ -4,6 +4,8 @@
 #include "FakeWorld.h"
 #include "SimNetwork.h"
 #include "TestFramework.h"
+#include <filesystem>
+#include <fstream>
 #include "coop/BodyHandling.h"
 #include "coop/Session.h"
 
@@ -3682,4 +3684,66 @@ TEST(Session_DeathIsToldOnlyByTheGameThatKilledIt) {
     d.clientWorld.npcs[0x1002].flags &= ~NpcFlag_Alive;
     d.Step(3.0);
     CHECK_MSG(!d.hostWorld.npcs[0x1002].Alive(), "the client's kill didn't reach the host");
+}
+
+// The host has a custom mission: the partner is offered it, downloads it over the session (a bad
+// link, a break in the middle), and the host sees how far they are.
+TEST(Session_GivesThePartnerACustomMission) {
+    namespace fs = std::filesystem;
+    const fs::path s_Dir = fs::temp_directory_path() / "hm-share-session-test";
+    std::error_code s_Ec;
+    fs::remove_all(s_Dir, s_Ec);
+    fs::create_directories(s_Dir);
+    {
+        // The smallest package with something in it: one resource of 20 MB.
+        constexpr uint32_t c_Size = 20000000;
+        std::vector<uint8_t> s_Bytes;
+        const auto s_Put = [&](uint64_t v, int n) { for (int i = 0; i < n; ++i) s_Bytes.push_back(static_cast<uint8_t>(v >> (8 * i))); };
+        for (const char c : std::string("2KPR")) s_Bytes.push_back(static_cast<uint8_t>(c));
+        s_Put(1, 9); s_Put(1, 4); s_Put(20, 4); s_Put(24, 4); s_Put(0, 4);
+        s_Put(77, 8); s_Put(29 + 44, 8); s_Put(0, 4);
+        s_Put('TEXD', 4); s_Put(0, 8); s_Put(c_Size, 4); s_Put(0, 8);
+        for (uint32_t i = 0; i < c_Size; ++i) s_Bytes.push_back(static_cast<uint8_t>(i * 7919 >> 5));
+        std::ofstream(s_Dir / "chunk0patch100.rpkg", std::ios::binary).write(reinterpret_cast<const char*>(s_Bytes.data()), static_cast<std::streamsize>(s_Bytes.size()));
+    }
+    std::string s_Error;
+    const std::shared_ptr<SharePack> s_Pack = SharePack::Build(s_Dir, "Traditions", s_Error);
+    REQUIRE(s_Pack);
+
+    Duo d(77);
+    d.net->config.loss = 0.05;
+    d.host.SetSharePack(s_Pack);
+    d.Start();
+    d.Step(2.0);
+    REQUIRE(d.client.Status().shareOffer);
+    CHECK(d.client.Status().shareOffer->id == s_Pack->Info().id && !d.host.Status().shareOffer);
+
+    const std::string s_File = (s_Dir / "in.part").string();
+    d.client.SendShareState(Share_Loading, 40);
+    REQUIRE(d.client.StartShare(s_File));
+    d.Step(1.5);
+    CHECK(d.host.Status().peerShare.stage == Share_Loading && d.host.Status().peerShare.percent == 40);
+    CHECK(d.client.Status().shareHave > 0);
+
+    // They drop out and come back: offered again, and it goes on where it stopped.
+    d.client.Leave("restart", d.t);
+    d.Step(1.0);
+    CHECK(d.host.Status().peerShare.stage == Share_Unknown);
+    const auto s_Had = fs::file_size(s_File);
+    CHECK_MSG(s_Had > 0 && s_Had < s_Pack->Info().download, "%llu of %llu", static_cast<unsigned long long>(s_Had), static_cast<unsigned long long>(s_Pack->Info().download));
+    d.client.Join(d.net->Open(c_ClientEp), c_HostEp, d.t);
+    d.Step(2.0);
+    REQUIRE(d.client.Status().shareOffer && d.client.StartShare(s_File));
+    CHECK(d.client.Status().shareHave >= s_Had / kShareChunk * kShareChunk);
+
+    bool s_Failed = true;
+    double s_Took = 0.0;
+
+    for (; s_Took < 30.0 && !d.client.TakeShare(s_Failed); s_Took += 0.25)
+        d.Step(0.25);
+
+    CHECK_MSG(!s_Failed && s_Took < 10.0, "took %.1f s", s_Took);
+    CHECK(Sha256File(s_File) == s_Pack->Info().id);
+    CHECK(d.host.Status().state == SessionState::Connected && d.client.Status().state == SessionState::Connected);
+    fs::remove_all(s_Dir, s_Ec); // as far as it goes: the pack still has its file open
 }

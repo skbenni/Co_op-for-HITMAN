@@ -407,6 +407,14 @@ bool Start() {
 
     g_Api.InitRelayNetworkAccess(g_Api.netUtils);
 
+    // Steam sends 256 KB a second at most unless told otherwise. Giving the partner a mission finds
+    // the link's own limit (coop::ShareReceiver); play itself needs far less.
+    if (bool (*s_SetConfig)(void*, int, int32_t) = nullptr; Find(s_SetConfig, "SteamAPI_ISteamNetworkingUtils_SetGlobalConfigValueInt32")) {
+        s_SetConfig(g_Api.netUtils, 9, 4 << 20);   // k_ESteamNetworkingConfig_SendBufferSize
+        s_SetConfig(g_Api.netUtils, 11, 10 << 20); // ..._SendRateMax, before the least
+        s_SetConfig(g_Api.netUtils, 10, 10 << 20); // ..._SendRateMin
+    }
+
     auto s_Join = std::make_unique<Callback<JoinRequested, void (*)(const JoinRequested&)>>(&OnJoinRequested);
     auto s_Session = std::make_unique<Callback<SessionRequest, void (*)(const SessionRequest&)>>(&OnSessionRequest);
     g_Api.RegisterCallback(s_Join.get(), c_JoinRequestedId);

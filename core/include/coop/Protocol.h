@@ -8,6 +8,7 @@
 
 #include "Bytes.h"
 #include "Math.h"
+#include "MissionShare.h"
 
 namespace coop {
 
@@ -40,7 +41,8 @@ namespace coop {
 // 47: host grants Talk To activations and publishes mission controller state.
 // 48: a loaded save is told apart from a restart.
 // 49: the host keeps the partner's outfit, items and place, and gives them back.
-constexpr uint32_t kProtocolVersion = 49;
+// 50: the host gives the partner the custom missions they lack.
+constexpr uint32_t kProtocolVersion = 50;
 constexpr size_t kReconnectKeyLength = 32;
 
 constexpr uint16_t kDefaultPort = 47047;
@@ -86,6 +88,10 @@ enum class MsgType : uint8_t {
     Body,
     WorldStateEvent,
     PlayerKit,
+    ShareOffer,
+    ShareState,
+    ShareRequest,
+    ShareData,
     Count,
 };
 
@@ -556,6 +562,63 @@ struct MsgPlayerKit {
 
     void Write(ByteWriter& w) const;
     bool Read(ByteReader& r);
+};
+
+// Host to client: custom missions the host has installed (see MissionShare.h). Reliable.
+constexpr size_t kMaxShareProbes = 16;
+constexpr uint64_t kMaxShareDownload = 4ull << 30;
+
+struct MsgShareOffer {
+    ShareInfo info;
+
+    void Write(ByteWriter& w) const;
+    bool Read(ByteReader& r);
+};
+
+// Client to host: how far the partner is with them. Reliable.
+enum ShareStage : uint8_t {
+    Share_Unknown = 0,
+    Share_Has,        // can play them
+    Share_Asked,      // their player hasn't said yes or no yet
+    Share_Loading,    // downloading, percent
+    Share_Installing, // checking and unpacking, percent
+    Share_Ready,      // their game has to restart
+    Share_Restarting,
+    Share_Declined,
+    Share_Failed,
+    Share_Count,
+};
+
+struct MsgShareState {
+    uint8_t stage = Share_Unknown;
+    uint8_t percent = 0;
+
+    void Write(ByteWriter& w) const { w.U8(stage); w.U8(percent); }
+    bool Read(ByteReader& r) { return r.U8(stage) && r.U8(percent) && ((stage < Share_Count && percent <= 100) || r.Fail()); }
+};
+
+// Client to host: the chunks wanted now. Unreliable, as are the chunks: what is lost is asked for
+// again, but only after a while. So each request repeats the one before, for when that was lost.
+struct MsgShareRequest {
+    uint32_t number = 0;
+    ShareReceiver::Wanted wanted, before;
+
+    void Write(ByteWriter& w) const;
+    bool Read(ByteReader& r);
+};
+
+struct MsgShareData {
+    uint32_t index = 0;
+    std::vector<uint8_t> data;
+
+    void Write(ByteWriter& w) const { w.U32(index); w.Raw(data.data(), data.size()); }
+    bool Read(ByteReader& r) {
+        if (!r.U32(index) || r.Remaining() == 0 || r.Remaining() > kShareChunk)
+            return r.Fail();
+
+        data.resize(r.Remaining());
+        return r.Raw(data.data(), data.size());
+    }
 };
 
 // A line of chat (or a quick message) from the sender's player. Reliable.

@@ -6,6 +6,8 @@
 //   HitmanCoop-NetTest.exe host [port]
 //   HitmanCoop-NetTest.exe join <address[:port]>
 //   HitmanCoop-NetTest.exe bot <address[:port]> [command file]   fake friend for in-game testing
+//   ... host --share <game's Runtime folder>   a host in the menus, for
+//                                          this PC only, who has custom missions to give
 // A 6-character join code works wherever an address does; it goes through the co-op server.
 
 #include <algorithm>
@@ -28,6 +30,7 @@
 #include <timeapi.h>
 
 #include "../tests/FakeWorld.h"
+#include "coop/MissionShare.h"
 #include "coop/RelaySocket.h"
 #ifdef COOP_DRAG_REPLAY
 #include "DragReplay.h"
@@ -82,6 +85,9 @@ void WaitForEnter() {
 // The co-op relay server to use, from --relay or the build's default. Empty: direct only.
 std::string g_RelayServer = COOP_DEFAULT_RELAY;
 
+// "--share": the game folder whose custom missions the host offers.
+std::string g_ShareRuntime;
+
 struct Link {
     std::unique_ptr<IDatagramSocket> socket;
     std::shared_ptr<const RelayState> relay; // outlives the socket, which the session owns
@@ -92,7 +98,7 @@ struct Link {
 
 // Host: a direct UDP port, plus a join code from the relay server when one is configured.
 bool OpenHost(uint16_t p_Port, Link& p_Link, std::string& p_Error) {
-    auto s_Udp = UdpSocket::Open(p_Port, p_Error);
+    auto s_Udp = UdpSocket::Open(p_Port, p_Error, !g_ShareRuntime.empty());
 
     if (!s_Udp)
         return false;
@@ -196,8 +202,23 @@ int Run(bool p_Host, const std::string& p_Address, uint16_t p_Port) {
     Session s_Session(s_World, s_Config);
 
     if (p_Host) {
-        s_World.LoadScene(c_TestScene, c_NpcCount, 0.f);
+        if (g_ShareRuntime.empty())
+            s_World.LoadScene(c_TestScene, c_NpcCount, 0.f);
+
         s_Session.Host(std::move(s_Link.socket));
+
+        if (!g_ShareRuntime.empty()) {
+            const auto s_Pack = SharePack::Build(g_ShareRuntime, "Traditions of the Trade", s_Error);
+
+            if (!s_Pack) {
+                std::printf("Nothing to share: %s\n", s_Error.c_str());
+                return 2;
+            }
+
+            std::printf("Sharing %llu bytes\n", static_cast<unsigned long long>(s_Pack->Info().download));
+            s_Session.SetSharePack(s_Pack);
+        }
+
         const std::string s_Lan = LocalLanAddress();
         std::printf("Hosting. Your friend can join with:\n");
 
@@ -323,6 +344,9 @@ int Run(bool p_Host, const std::string& p_Address, uint16_t p_Port) {
                             static_cast<unsigned long long>(s_Status.stats.packetsReceived),
                             static_cast<unsigned long long>(s_Status.stats.resends), s_Status.npcsTracked,
                             s_World.remoteShown ? "visible" : "-");
+
+                if (!g_ShareRuntime.empty())
+                    std::printf("  share: stage %d, %d%%\n", s_Status.peerShare.stage, s_Status.peerShare.percent);
             }
         }
 
@@ -486,6 +510,7 @@ int RunBot(const std::string& p_Address, const std::string& p_CommandFile) {
     const auto ForgetPaths = [&] { std::erase_if(s_BotNpcs, [](const auto& p_Npc) { return p_Npc.second.path.size() > 1; }); };
     std::unordered_map<uint64_t, NpcState> s_Dropped;
     size_t s_LogSeen = 0;
+    int s_ShareStage = Share_Unknown, s_SharePercent = 0;
 
     auto Command = [&](const std::string& p_Command) {
 #ifdef COOP_DRAG_REPLAY
@@ -494,7 +519,16 @@ int RunBot(const std::string& p_Address, const std::string& p_CommandFile) {
             return;
         }
 #endif
-        if (p_Command == "stand") {
+        if (p_Command.rfind("share ", 0) == 0) {
+            // How far we say we are with the host's custom mission (ShareStage, percent).
+            sscanf_s(p_Command.c_str() + 6, "%d %d", &s_ShareStage, &s_SharePercent);
+            Log("Share stage %d, %d%%.", s_ShareStage, s_SharePercent);
+        }
+        else if (p_Command.rfind("sharetake ", 0) == 0) {
+            s_ShareStage = s_Session.StartShare(p_Command.substr(10)) ? Share_Loading : Share_Failed;
+            Log("Downloading the host's mission: %d.", s_ShareStage);
+        }
+        else if (p_Command == "stand") {
             s_Orbit = false;
             s_Front = false;
             s_At = false;
@@ -1183,6 +1217,20 @@ int RunBot(const std::string& p_Address, const std::string& p_CommandFile) {
                 s_World.outfit.charset, s_World.outfit.variation);
         }
 
+        if (const auto s_Share = s_Session.Status(); s_Share.shareOffer && s_ShareStage != Share_Unknown) {
+            if (s_ShareStage == Share_Loading && s_Share.shareHave) {
+                s_SharePercent = static_cast<int>(s_Share.shareHave * 100 / s_Share.shareOffer->download);
+                bool s_Failed = false;
+
+                if (s_Session.TakeShare(s_Failed)) {
+                    s_ShareStage = s_Failed ? Share_Failed : Share_Ready;
+                    Log("Download of '%s' over: stage %d.", s_Share.shareOffer->name.c_str(), s_ShareStage);
+                }
+            }
+
+            s_Session.SendShareState(static_cast<ShareStage>(s_ShareStage), s_SharePercent);
+        }
+
         s_Session.Tick(s_Now, s_Dt);
 
         if (!WatchRelay(s_Link, false))
@@ -1323,6 +1371,8 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--relay" && i + 1 < argc)
             g_RelayServer = std::string(argv[++i]) == "none" ? "" : argv[i];
+        else if (std::string(argv[i]) == "--share" && i + 1 < argc)
+            g_ShareRuntime = argv[++i];
         else if (std::string(argv[i]) == "--seconds" && i + 1 < argc)
             g_TestLength = std::max(1.0, std::atof(argv[++i]));
         else

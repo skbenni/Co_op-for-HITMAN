@@ -13,6 +13,7 @@ add_library(coop_core STATIC
         src/CoopSave.cpp
         src/GameEvents.cpp
         src/Interpolation.cpp
+        src/MissionShare.cpp
         src/Protocol.cpp
         src/RelaySocket.cpp
         src/Session.cpp
@@ -83,6 +84,7 @@ if (COOP_BUILD_TESTS)
             tests/TestCore.cpp
             tests/TestGameEvents.cpp
             tests/TestMissionQueue.cpp
+            tests/TestMissionShare.cpp
             tests/TestCoopSave.cpp
             tests/TestSession.cpp
             tests/TestVictimPair.cpp

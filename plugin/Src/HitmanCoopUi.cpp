@@ -641,6 +641,13 @@ void HitmanCoop::DrawPauseScreen(const coop::SessionStatus& p_Status) {
         s_WaitLeft = m_OverlayWaitLeft;
     }
 
+    ShareView s_Share;
+
+    {
+        std::lock_guard s_Lock(m_StatusMutex);
+        s_Share = m_ShareView;
+    }
+
     const double s_Now = Now();
     const bool s_Preview = s_Now < m_PausePreviewUntil;
 
@@ -653,7 +660,7 @@ void HitmanCoop::DrawPauseScreen(const coop::SessionStatus& p_Status) {
     }
 
     // Our own pause menu is on screen over it: the game's own then.
-    const bool s_Want = (s_Held || s_Waiting) && !s_OwnMenu && (s_Preview || p_Status.state == coop::SessionState::Connected);
+    const bool s_Want = s_Share.held || ((s_Held || s_Waiting) && !s_OwnMenu && (s_Preview || p_Status.state == coop::SessionState::Connected));
     const float s_Dt = std::clamp(ImGui::GetIO().DeltaTime, 0.f, 0.1f);
 
     // What it says, kept while it fades out.
@@ -663,7 +670,18 @@ void HitmanCoop::DrawPauseScreen(const coop::SessionStatus& p_Status) {
         m_PausePartner = s_Name;
         m_PauseWaiting = !s_Held && s_Waiting;
 
-        if (m_PauseWaiting) {
+        if (s_Share.held) {
+            m_PausePartner = s_Share.peerName;
+            m_PauseWaiting = true;
+            m_PauseTitle = "Waiting for " + s_Share.peerName;
+            m_PauseLine = ShareLine();
+
+            if (m_PauseLine.empty())
+                m_PauseLine = "They don't have " + s_Share.packName + " yet";
+
+            m_PauseFoot = "The mission starts for both of you once they have it. " + WindowKey() + " to start without them";
+        }
+        else if (m_PauseWaiting) {
             m_PauseTitle = "Waiting to start";
             m_PauseLine = s_Name + " is still loading";
             m_PauseFoot = "Starts without them in " + Clock(std::max(0.0, s_WaitLeft));
@@ -890,6 +908,9 @@ void HitmanCoop::DrawHud(const coop::SessionStatus& p_Status, bool p_InMission, 
             ImGui::TextColored(c_Gold, ICON_MD_HOURGLASS_EMPTY " Waiting for your partner");
         else
             ImGui::TextDisabled("%s", coop::SessionStateName(p_Status.state));
+
+        if (const std::string s_Share = ShareLine(); !s_Share.empty())
+            ImGui::TextColored(c_Gold, ICON_MD_FILE_DOWNLOAD " %s", s_Share.c_str());
 
         // What the partner is up to.
         if (s_Connected) {
@@ -1194,6 +1215,8 @@ void HitmanCoop::DrawPlayTab(const coop::SessionStatus& p_Status, bool p_InMissi
             m_PendingOverlayInvite = false;
         }
     }
+
+    DrawShareCard(p_Status.peerName);
 
     if (!s_Active) {
         if (p_Status.state == coop::SessionState::Failed && !p_Status.message.empty()) {
@@ -1796,6 +1819,7 @@ void HitmanCoop::DrawSettingsTab() {
         s_Changed |= Kit::WrappedCheckbox("Start together (hold my mission until my partner has loaded in, up to 90 s)", &m_WaitForPartner);
         s_Changed |= Kit::WrappedCheckbox("Reconnect by myself when the connection drops", &m_AutoReconnect);
         s_Changed |= Kit::WrappedCheckbox("Sounds for my partner's messages, marks and warnings", &m_Sounds);
+        DrawShareSettings();
     }
 
     if (s_Section == 1) {
@@ -2331,6 +2355,17 @@ void HitmanCoop::OnDrawUI(bool p_HasFocus) {
         m_ShowWindow = !s_Showing;
 
         if (m_ShowWindow && !p_HasFocus) {
+            SDK()->RequestUIFocus();
+            m_WindowTookFocus = true;
+        }
+    }
+
+    // A mission offered while in the menus: the question comes up by itself.
+    if (m_ShareOpenWindow.exchange(false)) {
+        m_ShowWindow = true;
+        m_Page = 0;
+
+        if (!p_HasFocus) {
             SDK()->RequestUIFocus();
             m_WindowTookFocus = true;
         }

@@ -41,12 +41,13 @@ public:
     virtual int RecvFrom(Endpoint& p_From, uint8_t* p_Buffer, size_t p_Capacity) = 0;
 };
 
-// Winsock UDP socket. Bind port 0 to get an ephemeral port.
+// Winsock UDP socket. Bind port 0 to get an ephemeral port. Only for this PC (tests): Windows'
+// firewall has nothing to ask about.
 class UdpSocket final : public IDatagramSocket {
 public:
     ~UdpSocket() override;
 
-    static std::unique_ptr<UdpSocket> Open(uint16_t p_Port, std::string& p_Error);
+    static std::unique_ptr<UdpSocket> Open(uint16_t p_Port, std::string& p_Error, bool p_OnlyThisPc = false);
 
     bool SendTo(const Endpoint& p_To, const uint8_t* p_Data, size_t p_Size) override;
     int RecvFrom(Endpoint& p_From, uint8_t* p_Buffer, size_t p_Capacity) override;

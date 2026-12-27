@@ -39,7 +39,7 @@ UdpSocket::~UdpSocket() {
         closesocket(static_cast<SOCKET>(m_Socket));
 }
 
-std::unique_ptr<UdpSocket> UdpSocket::Open(uint16_t p_Port, std::string& p_Error) {
+std::unique_ptr<UdpSocket> UdpSocket::Open(uint16_t p_Port, std::string& p_Error, bool p_OnlyThisPc) {
     if (!EnsureWinsock()) {
         p_Error = "WSAStartup failed";
         return nullptr;
@@ -72,7 +72,7 @@ std::unique_ptr<UdpSocket> UdpSocket::Open(uint16_t p_Port, std::string& p_Error
 
     sockaddr_in s_Addr {};
     s_Addr.sin_family = AF_INET;
-    s_Addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    s_Addr.sin_addr.s_addr = htonl(p_OnlyThisPc ? INADDR_LOOPBACK : INADDR_ANY);
     s_Addr.sin_port = htons(p_Port);
 
     if (bind(s_Socket, reinterpret_cast<sockaddr*>(&s_Addr), sizeof(s_Addr)) != 0) {

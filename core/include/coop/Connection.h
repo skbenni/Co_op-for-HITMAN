@@ -57,6 +57,8 @@ public:
     static constexpr uint16_t kReliableWindow = 1024;
     static constexpr size_t kMaxPendingReliable = 8192;
     static constexpr size_t kMaxPacketsPerFlush = 16;
+    // Packets for one flush, more while a mission is being sent.
+    void SetPacketsPerFlush(size_t p_Packets) { m_PacketsPerFlush = p_Packets; }
     static constexpr double kUnreliableHold = 0.25;
 
     // Packet numbers skip 0 (an initial 0 starts at 1): an ack of 0 is "none of yours yet".
@@ -143,6 +145,7 @@ private:
     std::deque<QueuedUnreliable> m_UnreliableOut;
     std::deque<Message> m_Inbox;
 
+    size_t m_PacketsPerFlush = kMaxPacketsPerFlush;
     double m_LastSendTime = -1.0;
     double m_LastReceiveTime = 0.0;
     double m_SmoothedRtt = -1.0;

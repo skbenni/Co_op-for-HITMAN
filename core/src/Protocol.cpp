@@ -40,6 +40,10 @@ const char* MsgTypeName(MsgType p_Type) {
         case MsgType::Body: return "Body";
         case MsgType::WorldStateEvent: return "WorldStateEvent";
         case MsgType::PlayerKit: return "PlayerKit";
+        case MsgType::ShareOffer: return "ShareOffer";
+        case MsgType::ShareState: return "ShareState";
+        case MsgType::ShareRequest: return "ShareRequest";
+        case MsgType::ShareData: return "ShareData";
         case MsgType::Pose: return "Pose";
         case MsgType::VictimPose: return "VictimPose";
         default: return "Unknown";
@@ -1094,6 +1098,70 @@ bool MsgPlayerKit::Read(ByteReader& r) {
     for (auto& s_Item : kit.items)
         if (!r.Str(s_Item.repositoryId, 64) || !r.U8(s_Item.count))
             return false;
+
+    return true;
+}
+
+void MsgShareOffer::Write(ByteWriter& w) const {
+    w.Str(info.id);
+    w.Str(info.name.substr(0, 96));
+    w.U64(info.download);
+    w.U64(info.install);
+    const auto s_Count = std::min(info.probes.size(), kMaxShareProbes);
+    w.U8(static_cast<uint8_t>(s_Count));
+
+    for (size_t i = 0; i < s_Count; ++i)
+        w.U64(info.probes[i]);
+}
+
+bool MsgShareOffer::Read(ByteReader& r) {
+    uint8_t s_Count;
+
+    // The id names a file on the reader's disk.
+    if (!r.Str(info.id, 64) || info.id.size() != 64 || info.id.find_first_not_of("0123456789abcdef") != std::string::npos ||
+        !r.Str(info.name, 96) || !r.U64(info.download) || !info.download || info.download > kMaxShareDownload || !r.U64(info.install) ||
+        !r.U8(s_Count) || s_Count > kMaxShareProbes)
+        return r.Fail();
+
+    info.probes.resize(s_Count);
+
+    for (auto& s_Probe : info.probes)
+        if (!r.U64(s_Probe))
+            return false;
+
+    return true;
+}
+
+void MsgShareRequest::Write(ByteWriter& w) const {
+    w.U32(number);
+
+    for (const auto* s_List : { &wanted, &before }) {
+        const auto s_Count = std::min(s_List->size(), kShareRanges);
+        w.U8(static_cast<uint8_t>(s_Count));
+
+        for (size_t i = 0; i < s_Count; ++i) {
+            w.U32((*s_List)[i].first);
+            w.U16((*s_List)[i].second);
+        }
+    }
+}
+
+bool MsgShareRequest::Read(ByteReader& r) {
+    if (!r.U32(number))
+        return false;
+
+    for (auto* s_List : { &wanted, &before }) {
+        uint8_t s_Count;
+
+        if (!r.U8(s_Count) || s_Count > kShareRanges)
+            return r.Fail();
+
+        s_List->resize(s_Count);
+
+        for (auto& [s_First, s_Number] : *s_List)
+            if (!r.U32(s_First) || !r.U16(s_Number))
+                return false;
+    }
 
     return true;
 }

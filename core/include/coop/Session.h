@@ -290,6 +290,12 @@ struct SessionStatus {
     // Seconds since the partner was last heard from (connected only).
     double peerSilence = 0.0;
     uint32_t floodDropped = 0; // chat lines, marks and events of theirs dropped as a flood
+    // Host: how far the partner is with our custom missions.
+    MsgShareState peerShare;
+    // Client: what the host offers, and the download of it.
+    std::optional<ShareInfo> shareOffer;
+    uint64_t shareHave = 0;
+    double shareRate = 0.0; // bytes a second
 };
 
 class Session {
@@ -341,6 +347,16 @@ public:
     // from now on for p_Seconds, and the host is told (a client's claim). One we run already stays
     // ours that long too, however the players stand. Called again, it keeps the claim.
     void ClaimNpc(uint64_t p_Id, double p_Now, double p_Seconds = 3.0, const char* p_Why = "hit by our 47");
+
+    // Host: the custom missions a partner may get from us (null: none). Offered on joining.
+    void SetSharePack(std::shared_ptr<SharePack> p_Pack);
+    // Client: downloads what the host offers to p_File (what is there already is kept).
+    bool StartShare(const std::string& p_File);
+    void StopShare() { m_ShareIn.reset(); }
+    // Client: true once p_File is complete (and closed), or can't be written (p_Failed).
+    bool TakeShare(bool& p_Failed);
+    // Client: tells the host how far we are.
+    void SendShareState(ShareStage p_Stage, int p_Percent = 0);
 
     // Client only: the mission the host is in.
     bool GetHostScene(SceneDesc& p_Out) const;
@@ -645,6 +661,18 @@ private:
     double m_NextSkeletonCheck = 0.0;
     std::vector<int16_t> m_SkeletonScratch;
     size_t m_WorldStateEvents = 0;
+
+    // Custom missions given by the host (MissionShare.h).
+    std::shared_ptr<SharePack> m_SharePack;   // host
+    std::deque<uint32_t> m_ShareOut;          // host: chunks the partner asked for
+    MsgShareState m_PeerShare;                // host
+    std::optional<ShareInfo> m_ShareOffer;    // client
+    std::unique_ptr<ShareReceiver> m_ShareIn; // client
+    MsgShareState m_ShareSent;                // client
+    MsgShareRequest m_ShareAsk;               // client: the last request; host: only its number
+    void SendShareOffer();
+    void UpdateShare(double p_Now);
+    void ResetShare();
 
     // Host: the partner's 47 as last told, given back when their mission begins anew.
     std::optional<PlayerKit> m_PeerKit;

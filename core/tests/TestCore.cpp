@@ -92,6 +92,25 @@ TEST(Bytes_RejectsNonFiniteFloats) {
 
 TEST(Protocol_RoundTripAll) {
     {
+        MsgShareOffer m { { std::string(64, 'a'), "Traditions", 349000000, 1472000000, { 5, 6 } } }, o;
+        CHECK(Decode(Encode(m), o) && o.info.id == m.info.id && o.info.name == "Traditions" && o.info.download == m.info.download &&
+            o.info.install == m.info.install && o.info.probes == m.info.probes);
+        m.info.id[3] = '/'; // it names a file at the partner's
+        CHECK(!Decode(Encode(m), o));
+        const uint16_t s_One = 1, s_Three = 3;
+        MsgShareRequest r { 9, { { 7, s_Three }, { 900, s_One } }, { { 4, s_Three } } }, r2;
+        CHECK(Decode(Encode(r), r2) && r2.number == 9 && r2.wanted == r.wanted && r2.before == r.before);
+        r.wanted.resize(kShareRanges);
+        r.before.resize(kShareRanges);
+        CHECK(Encode(r).size() <= kMaxMessageSize && Decode(Encode(r), r2) && r2.before.size() == kShareRanges);
+        MsgShareData d { 7, { 1, 2, 3 } }, d2;
+        CHECK(Decode(Encode(d), d2) && d2.index == 7 && d2.data == d.data);
+        d.data.resize(kShareChunk + 1);
+        CHECK(!Decode(Encode(d), d2));
+        MsgShareState t { Share_Loading, 101 }, t2;
+        CHECK(!Decode(Encode(t), t2));
+    }
+    {
         MsgHello m { kProtocolVersion, "0.1.0", "3.240.1", "Alice", "825e69af287bf73bb352fb3af2741d1b" }, o;
         CHECK(Decode(Encode(m), o) && o.protocol == m.protocol && o.modVersion == "0.1.0" && o.gameVersion == "3.240.1" &&
             o.playerName == "Alice" && o.reconnectKey == m.reconnectKey);

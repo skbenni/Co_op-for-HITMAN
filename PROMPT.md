@@ -2,8 +2,8 @@ Install the co-op mod "Co_op for HITMAN" (called "HM Co-op" in the game) for HIT
 
 Source (use only this one):
 - Project: https://github.com/skbenni/Co_op-for-HITMAN
-- File: https://github.com/skbenni/Co_op-for-HITMAN/releases/download/v0.15.0-hm1/HM-Co-op-0.15.0-hm1.zip
-- SHA-256: 0339845c949539906f759509563d3fad985241a8fbe95801e373d2355bf27de1
+- File: https://github.com/skbenni/Co_op-for-HITMAN/releases/download/v0.15.0-hm2/HM-Co-op-0.15.0-hm2.zip
+- SHA-256: 8fb31e5aaef5acaa6bac2e70cf25a44d186dae879cb4425d63da4fc0dd51d4f7
 
 Steps:
 1. Check whether HITMAN3.exe is running. If it is, ask me to close the game and wait. Don't close it yourself.

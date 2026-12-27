@@ -2,6 +2,8 @@
 
 #include <array>
 #include <atomic>
+#include <functional>
+#include <thread>
 #include <deque>
 #include <fstream>
 #include <memory>
@@ -28,6 +30,8 @@ class ZTemplateEntityFactory;
 
 class ZAchievementManagerSimple;
 class ZDynamicObject;
+class ZAsyncContext;
+struct SHttpRequestBehavior;
 class IBaseCharacter;
 class ZKnowledge;
 class ZApplicationEngineWin32;
@@ -152,6 +156,9 @@ private:
     void UpdateLoadStage(double p_Now);
     // Our game's window in front or not (the game's own notice): the partner sees us as away.
     DECLARE_PLUGIN_DETOUR(HitmanCoop, void, OnWindowActivated, ZApplicationEngineWin32* th, bool p_Activated);
+    DECLARE_PLUGIN_DETOUR(HitmanCoop, void, OnGetForPlay, const ZString& p_Id, const ZString& p_Location, const ZDynamicObject& p_GameChangers, int p_Difficulty,
+        const std::function<void(const ZDynamicObject&)>& p_OnOk, const std::function<void(int)>& p_OnError, ZAsyncContext* p_Context,
+        const SHttpRequestBehavior& p_Behavior);
     std::atomic<bool> m_WindowActive { true };
     // Shots that hit the partner's stand-in since the last frame (no harm: their game decides).
     std::atomic<int> m_FriendlyHits { 0 };
@@ -299,6 +306,60 @@ private:
     double m_ReconnectAt = 0.0;
     bool m_Reconnecting = false;
 
+    // Custom missions given to the partner, or got from the host (HitmanCoopShare.cpp).
+    struct ShareWork { // in the background; stopped and waited for when let go
+        std::atomic<bool> cancel = false, done = false;
+        std::atomic<int> percent = 0;
+        std::shared_ptr<coop::SharePack> pack;
+        std::string error;
+        std::thread thread;
+        ~ShareWork();
+    };
+    struct ShareView { // what the UI shows, under m_StatusMutex
+        coop::ShareStage stage = coop::Share_Unknown;
+        coop::ShareInfo info;
+        int percent = 0;
+        uint64_t have = 0;
+        double rate = 0.0;
+        std::string error;
+        double restartIn = -1.0;
+        // The host's side.
+        std::string packName;
+        coop::MsgShareState peer;
+        std::string peerName;
+        bool held = false, offering = false;
+    };
+    struct HeldPlay;
+    struct Command;
+    void ApplyShare();
+    void StartSharePack();
+    void UpdateShare(double p_Now);
+    void UpdateShareHost(double p_Now);
+    void SetShare(coop::ShareStage p_Stage, const std::string& p_Error = {});
+    void BeginShare();
+    bool ShareCommand(const Command& p_Command, double p_Now);
+    void DrawShareCard(const std::string& p_Host);
+    void DrawShareSettings();
+    std::string ShareLine();
+    std::unique_ptr<coop::ShareFolder> m_ShareFolder;
+    std::string m_ShareApplied; // what the start did, to tell once
+    std::optional<JoinMemory> m_ShareRejoin;
+    double m_ShareRejoinAt = -1.0;
+    coop::ShareStage m_ShareStage = coop::Share_Unknown;
+    coop::ShareInfo m_ShareInfo;
+    std::string m_ShareError, m_ShareAccepted, m_ShareDeclined; // the last two: ids
+    double m_ShareRestartAt = -1.0;
+    std::unique_ptr<ShareWork> m_ShareWork;
+    std::unique_ptr<ShareWork> m_SharePackWork;
+    std::shared_ptr<coop::SharePack> m_SharePack;
+    coop::MsgShareState m_SharePeer; // kept while they restart
+    std::string m_SharePeerName;
+    double m_SharePeerAt = -100.0, m_SharePeerBackBy = -1.0;
+    std::shared_ptr<HeldPlay> m_HeldPlay;
+    bool m_ShareSkip = false;
+    std::atomic<bool> m_ShareOpenWindow = false;
+    ShareView m_ShareView;
+
     // Render thread: the HUD, the partner's name tag and marks drawn over the game.
     void DrawHud(const coop::SessionStatus& p_Status, bool p_InMission, const SdkWorld::Overlay& p_Overlay, bool p_Reconnecting);
     void DrawOverlay(const SdkWorld::Overlay& p_Overlay, const coop::SessionStatus& p_Status);
@@ -386,7 +447,8 @@ private:
 
     // Requests from the UI (render thread), handled on the game thread.
     struct Command {
-        enum class Kind { Host, Join, Leave, Chat, QuickChat, Regroup, Ping, ComeHere, ReadyCheck, Countdown, Signal, Kick, Reconnect } kind;
+        enum class Kind { Host, Join, Leave, Chat, QuickChat, Regroup, Ping, ComeHere, ReadyCheck, Countdown, Signal, Kick, Reconnect,
+            ShareAccept, ShareDecline, ShareRestart, ShareLater, ShareSkip, ShareRemove } kind;
         std::string address;   // join: code or address
         uint16_t port = 0;
         std::string name;

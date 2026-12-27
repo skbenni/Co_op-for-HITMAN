@@ -57,7 +57,7 @@ void Connection::Flush(double p_Now, std::vector<std::vector<uint8_t>>& p_Out) {
         const size_t s_Size = c_MessageHeaderMax + p_Msg.payload->size();
 
         if (s_BatchBytes + s_Size > kMaxPacketSize || s_Batch.size() == 255) {
-            if (s_PacketsBuilt == kMaxPacketsPerFlush)
+            if (s_PacketsBuilt == m_PacketsPerFlush)
                 return false;
 
             WritePacket(s_Batch, p_Now, p_Out);
@@ -65,7 +65,7 @@ void Connection::Flush(double p_Now, std::vector<std::vector<uint8_t>>& p_Out) {
             s_Batch.clear();
             s_BatchBytes = s_HeaderBytes;
 
-            if (s_PacketsBuilt == kMaxPacketsPerFlush)
+            if (s_PacketsBuilt == m_PacketsPerFlush)
                 return false;
         }
 
@@ -329,8 +329,15 @@ bool Connection::Receive(const uint8_t* p_Data, size_t p_Size, double p_Now) {
 
     ProcessAcks(s_Ack, s_AckBits, p_Now);
 
-    if (s_IsDuplicate)
+    if (s_IsDuplicate) {
+        // Or more than 32 packets late, as happens to many when a mission is sent at full speed.
+        // Its chunks are numbered and may come twice.
+        for (const auto& s_Msg : s_Messages)
+            if (s_Msg.type == MsgType::ShareData && !s_Msg.reliable)
+                m_Inbox.push_back({ s_Msg.type, { s_Msg.data, s_Msg.data + s_Msg.size }, true });
+
         return true;
+    }
 
     m_AckDirty = true;
 

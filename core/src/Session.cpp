@@ -168,6 +168,7 @@ void Session::Leave(const std::string& p_Reason, double p_Now) {
     }
 
     ResetSceneState();
+    ResetShare();
     m_Conn.reset();
     m_LegacyProbe.reset();
     m_Socket.reset();
@@ -199,6 +200,7 @@ void Session::KickPeer(const std::string& p_Reason, double p_Now) {
 void Session::Fail(const std::string& p_Reason) {
     Log(LogLevel::Warn, "net", "session ended: %s%s", p_Reason.c_str(), LinkSummary().c_str());
     ResetSceneState();
+    ResetShare();
     m_Conn.reset();
     m_LegacyProbe.reset();
     m_Socket.reset();
@@ -213,6 +215,7 @@ void Session::Fail(const std::string& p_Reason) {
 void Session::DropPeer(const std::string& p_Reason) {
     Log(LogLevel::Info, "net", "partner gone: %s%s", p_Reason.c_str(), LinkSummary().c_str());
     ResetSceneState();
+    ResetShare();
     m_PeerScene = {};
 
     // A delayed Hello from a connection we already accepted cannot start another session.
@@ -506,6 +509,14 @@ SessionStatus Session::Status() const {
         s_Status.peerSilence = std::max(0.0, m_LastTick - m_Conn->LastReceiveTime());
 
     s_Status.floodDropped = m_FloodDropped;
+    s_Status.peerShare = m_PeerShare;
+    s_Status.shareOffer = m_ShareOffer;
+
+    if (m_ShareIn) {
+        s_Status.shareHave = m_ShareIn->Have();
+        s_Status.shareRate = m_ShareIn->BytesPerSecond();
+    }
+
     return s_Status;
 }
 
@@ -597,6 +608,7 @@ void Session::Tick(double p_Now, float p_Dt) {
         SendNpcCheck(p_Now);
         UpdatePause();
         UpdateKit(p_Now);
+        UpdateShare(p_Now);
 
         // Walking every actor in the level is the most expensive thing the mod does, so it runs at
         // npcScanRate instead of every frame. The client's blend uses the time since the last scan.
@@ -738,7 +750,8 @@ void Session::HandleMessage(const Message& p_Msg, double p_Now) {
     // sender's timeline, older ones than held are dropped there) take it. A player's state or the
     // alerts would go back to what they were.
     if (p_Msg.late && p_Msg.type != MsgType::NpcSnapshot && p_Msg.type != MsgType::NpcPose && p_Msg.type != MsgType::Pose &&
-        p_Msg.type != MsgType::AvatarState && p_Msg.type != MsgType::VictimPose && p_Msg.type != MsgType::NpcCheck && p_Msg.type != MsgType::Body)
+        p_Msg.type != MsgType::AvatarState && p_Msg.type != MsgType::VictimPose && p_Msg.type != MsgType::NpcCheck && p_Msg.type != MsgType::Body &&
+        p_Msg.type != MsgType::ShareRequest && p_Msg.type != MsgType::ShareData)
         return;
 
     switch (p_Msg.type) {
@@ -1226,6 +1239,59 @@ void Session::HandleMessage(const Message& p_Msg, double p_Now) {
             break;
         }
 
+        case MsgType::ShareOffer: {
+            MsgShareOffer s_Offer;
+
+            if (m_Role == SessionRole::Client && Decode(p_Msg.payload, s_Offer)) {
+                m_ShareIn.reset();
+                m_ShareSent = {};
+                m_ShareOffer = std::move(s_Offer.info);
+            }
+
+            break;
+        }
+
+        case MsgType::ShareState: {
+            MsgShareState s_State;
+
+            if (m_Role == SessionRole::Host && Decode(p_Msg.payload, s_State))
+                m_PeerShare = s_State;
+
+            break;
+        }
+
+        case MsgType::ShareRequest: {
+            MsgShareRequest s_Request;
+
+            if (m_Role != SessionRole::Host || !m_SharePack || !Decode(p_Msg.payload, s_Request))
+                break;
+
+            // One overtaken on the way was answered with the one after it.
+            if (s_Request.number <= m_ShareAsk.number)
+                break;
+
+            if (s_Request.number == m_ShareAsk.number + 1)
+                s_Request.before.clear();
+
+            m_ShareAsk.number = s_Request.number;
+
+            for (const auto* s_List : { &s_Request.before, &s_Request.wanted })
+                for (const auto& [s_First, s_Count] : *s_List)
+                    for (uint32_t i = 0; i < s_Count && m_ShareOut.size() < 8192; ++i)
+                        m_ShareOut.push_back(s_First + i);
+
+            break;
+        }
+
+        case MsgType::ShareData: {
+            MsgShareData s_Data;
+
+            if (m_ShareIn && Decode(p_Msg.payload, s_Data))
+                m_ShareIn->Take(s_Data.index, s_Data.data.data(), s_Data.data.size(), p_Now);
+
+            break;
+        }
+
         case MsgType::PlayerKit: {
             MsgPlayerKit s_Kit;
 
@@ -1320,6 +1386,80 @@ void Session::HandleHello(const MsgHello& p_Hello, double p_Now) {
     }
 
     SendSceneInfo();
+    ResetShare();
+    SendShareOffer();
+}
+
+void Session::SetSharePack(std::shared_ptr<SharePack> p_Pack) {
+    m_SharePack = std::move(p_Pack);
+    m_ShareOut.clear();
+    SendShareOffer();
+}
+
+void Session::SendShareOffer() {
+    if (m_Role == SessionRole::Host && m_SharePack && m_Conn && m_PeerHandshaken)
+        m_Conn->SendReliable(MsgType::ShareOffer, Encode(MsgShareOffer { m_SharePack->Info() }));
+}
+
+void Session::ResetShare() {
+    m_ShareOut.clear();
+    m_PeerShare = {};
+    m_ShareOffer.reset();
+    m_ShareIn.reset();
+    m_ShareSent = {};
+    m_ShareAsk = {};
+}
+
+bool Session::StartShare(const std::string& p_File) {
+    if (!m_ShareOffer || m_State != SessionState::Connected)
+        return false;
+
+    m_ShareIn = std::make_unique<ShareReceiver>(std::filesystem::path(reinterpret_cast<const char8_t*>(p_File.c_str())), m_ShareOffer->download);
+    return true;
+}
+
+bool Session::TakeShare(bool& p_Failed) {
+    if (!m_ShareIn || (!m_ShareIn->Done() && !m_ShareIn->Failed()))
+        return false;
+
+    p_Failed = m_ShareIn->Failed();
+    m_ShareIn.reset();
+    return true;
+}
+
+void Session::SendShareState(ShareStage p_Stage, int p_Percent) {
+    const MsgShareState s_State { static_cast<uint8_t>(p_Stage), static_cast<uint8_t>(std::clamp(p_Percent, 0, 100)) };
+
+    if (m_Role != SessionRole::Client || m_State != SessionState::Connected || !m_Conn ||
+        (s_State.stage == m_ShareSent.stage && s_State.percent == m_ShareSent.percent))
+        return;
+
+    m_ShareSent = s_State;
+    m_Conn->SendReliable(MsgType::ShareState, Encode(s_State));
+}
+
+void Session::UpdateShare(double p_Now) {
+    if (m_ShareIn) {
+        m_ShareAsk.before = std::move(m_ShareAsk.wanted);
+        m_ShareIn->Request(p_Now, m_ShareAsk.wanted);
+
+        if (!m_ShareAsk.wanted.empty() || !m_ShareAsk.before.empty()) {
+            ++m_ShareAsk.number;
+            m_Conn->SendUnreliable(MsgType::ShareRequest, Encode(m_ShareAsk));
+        }
+    }
+
+    // While playing together the mission comes first. The game's own packets always fit on top.
+    const size_t s_Budget = IsSynced() ? 8 : 128;
+    m_Conn->SetPacketsPerFlush(Connection::kMaxPacketsPerFlush + (m_ShareOut.empty() ? 0 : s_Budget));
+
+    for (size_t i = 0; i < s_Budget && !m_ShareOut.empty() && m_SharePack; ++i) {
+        MsgShareData s_Data { m_ShareOut.front(), m_SharePack->Chunk(m_ShareOut.front()) };
+        m_ShareOut.pop_front();
+
+        if (!s_Data.data.empty())
+            m_Conn->SendUnreliable(MsgType::ShareData, Encode(s_Data));
+    }
 }
 
 void Session::SendSceneInfo() {
