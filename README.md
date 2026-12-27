@@ -5,7 +5,7 @@
 **Play the HITMAN World of Assassination story missions with a friend.**
 
 [![Game version](https://img.shields.io/badge/HITMAN-3.300.1%20(latest)-c8102e)](#installation)
-[![Release](https://img.shields.io/github/v/release/skbenni/Co_op-for-HITMAN?include_prereleases&sort=date&label=release&color=4fb3ff)](../../releases)
+[![Release](https://img.shields.io/badge/release-0.15.0--hm1-4fb3ff)](../../releases)
 [![Platform](https://img.shields.io/badge/Windows-Steam%20%7C%20Epic-555)](#installation)
 [![License](https://img.shields.io/badge/license-GPL--3.0%20with%20additional%20terms-555)](LICENSE)
 
