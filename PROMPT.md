@@ -1,24 +1,24 @@
-Installiere für mich die Koop-Mod „HM Co-op" für HITMAN World of Assassination auf diesem Windows-PC. Arbeite die Schritte der Reihe nach ab und erkläre mir am Ende kurz auf Deutsch, was du gemacht hast.
+Install the co-op mod "Co_op for HITMAN" (called "HM Co-op" in the game) for HITMAN World of Assassination on this Windows PC. Work through the steps in order. Talk to me in my language, and at the end explain briefly what you did.
 
-Quelle (nur diese verwenden):
-- Projekt: https://github.com/skbenni/story-koop
-- Datei: https://github.com/skbenni/story-koop/releases/download/v0.15.0-hm1/HM-Co-op-0.15.0-hm1.zip
+Source (use only this one):
+- Project: https://github.com/skbenni/Co_op-for-HITMAN
+- File: https://github.com/skbenni/Co_op-for-HITMAN/releases/download/v0.15.0-hm1/HM-Co-op-0.15.0-hm1.zip
 - SHA-256: 0339845c949539906f759509563d3fad985241a8fbe95801e373d2355bf27de1
 
-Schritte:
-1. Prüfe, ob HITMAN3.exe läuft. Wenn ja, bitte mich, das Spiel zu schließen, und warte. Beende es nicht selbst.
-2. Finde den Spielordner. Steam: Lies den Steam-Pfad aus der Registry (HKCU\Software\Valve\Steam, Wert SteamPath) und alle Bibliotheken aus steamapps\libraryfolders.vdf, dann suche steamapps\common\HITMAN 3\Retail\HITMAN3.exe. Epic: Sieh in C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests nach. Findest du nichts, frag mich nach dem Ordner. Die Game-Pass-Version geht nicht: dann abbrechen.
-3. Prüfe die Dateiversion von HITMAN3.exe. Erwartet wird 3.300.1. Bei einer anderen Version sag mir Bescheid und frag, bevor du weitermachst.
-4. Lade die ZIP-Datei in einen neuen, leeren Ordner in meinem Download-Ordner und vergleiche die SHA-256-Prüfsumme. Stimmt sie nicht, sofort abbrechen und nichts installieren.
-5. Entpacke sie dort und lies LIESMICH.txt.
-6. Sieh im Retail-Ordner des Spiels nach, ob es dort schon mods.ini, dinput8.dll, ZHMModSDK.dll oder einen Ordner mods gibt. Wenn ja, sichere diese Dateien zuerst in einen Ordner „HM-Co-op-Sicherung" neben dem entpackten Ordner. Eine ältere Fassung heißt „Story-Koop" und hat dieselbe Datei mods\HitmanCoop.dll: Die darf nach der Sicherung ersetzt werden. Liegen dort andere Mods, nenne sie mir und frag, bevor du etwas überschreibst.
-7. Kopiere den INHALT des entpackten Ordners „Retail" in den Retail-Ordner des Spiels. Gab es schon eine mods.ini, ersetze sie nicht, sondern ergänze nur die Zeile [HitmanCoop], falls sie fehlt.
-8. Vergleiche danach jede kopierte Datei mit dem Original (außer einer ergänzten mods.ini).
+Steps:
+1. Check whether HITMAN3.exe is running. If it is, ask me to close the game and wait. Don't close it yourself.
+2. Find the game folder. Steam: read the Steam path from the registry (HKCU\Software\Valve\Steam, value SteamPath) and all libraries from steamapps\libraryfolders.vdf, then look for steamapps\common\HITMAN 3\Retail\HITMAN3.exe. Epic: look in C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests. If you find nothing, ask me for the folder. The Game Pass version doesn't work: stop in that case.
+3. Check the file version of HITMAN3.exe. It should be 3.300.1. If it is a different version, tell me and ask before you go on.
+4. Download the ZIP file into a new, empty folder inside my Downloads folder and compare the SHA-256 checksum. If it doesn't match, stop at once and install nothing.
+5. Unpack it there and read LIESMICH.txt (the instructions, in German).
+6. Check whether the game's Retail folder already has mods.ini, dinput8.dll, ZHMModSDK.dll or a mods folder. If so, first back these files up into a folder called "HM-Co-op-Backup" next to the unpacked folder. An older version was called "Story-Koop" and has the same file mods\HitmanCoop.dll: you may replace that one after the backup. If there are other mods, name them and ask me before you overwrite anything.
+7. Copy the CONTENTS of the unpacked "Retail" folder into the game's Retail folder. If there was already a mods.ini, don't replace it: only add the line [HitmanCoop] if it is missing.
+8. Then compare every copied file with the original (except a mods.ini you added a line to).
 
-Regeln:
-- Lösche und ändere sonst nichts, auch keine Spielstände.
-- Schalte Virenscanner, Firewall oder andere Schutzfunktionen nicht ab und lege keine Ausnahmen an. Wird eine Datei blockiert, stopp und sag mir, welche.
-- Braucht das Kopieren Adminrechte, frag mich vorher.
-- Starte das Spiel nicht selbst.
+Rules:
+- Don't delete or change anything else, including saved games.
+- Don't turn off antivirus, firewall or other protection, and don't add exceptions. If a file gets blocked, stop and tell me which one.
+- If copying needs administrator rights, ask me first.
+- Don't start the game yourself.
 
-Erklär mir zum Schluss: wo die Mod liegt, wie ich sie wieder entferne und wie wir zusammen spielen (beide dieselbe Mission starten, F2 drücken, einer klickt „Host" und lädt den anderen über „Invite" ein, der andere nimmt an).
+At the end, explain where the mod is, how to remove it, and how we play together (both start the same mission, press F2, one clicks "Host" and invites the other with "Invite", the other accepts).
