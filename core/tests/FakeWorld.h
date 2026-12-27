@@ -268,6 +268,18 @@ public:
     bool IsLocallyPaused() const override { return paused; }
     void SetPartnerPaused(bool p_Paused) override { heldPaused = p_Paused; }
     void RestartMission() override { ++restarts; }
+
+    std::optional<coop::PlayerKit> kit;
+    std::vector<std::pair<coop::PlayerKit, bool>> kitsApplied;
+    bool GetLocalKit(coop::PlayerKit& p_Out) const override {
+        if (kit)
+            p_Out = *kit;
+        return kit.has_value();
+    }
+    void ApplyKit(const coop::PlayerKit& p_Kit, bool p_Place) override {
+        kit = p_Kit;
+        kitsApplied.emplace_back(p_Kit, p_Place);
+    }
     void KnockOutNpc(uint64_t p_Id) override {
         ++knockOuts[p_Id];
 

@@ -39,6 +39,11 @@ constexpr uint32_t PinId(const char* p_Name) {
     return ~s_Hash;
 }
 
+// A name known while compiling: PinId may work it out again at every use.
+consteval uint32_t operator""_pin(const char* p_Name, size_t) {
+    return PinId(p_Name);
+}
+
 constexpr bool ActionCompleted(uint32_t p_Pin) {
     switch (p_Pin) {
         case PinId("Activated"):

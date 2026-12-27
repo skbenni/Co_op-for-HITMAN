@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <compare>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -10,6 +11,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "WorldScript.h"
@@ -42,6 +44,7 @@ struct Wiring {
     struct Link {
         int fromID, toID;
         std::string fromPinName, toPinName;
+        uint32_t fromPin, toPin; // PinId of the names
     };
     int rootEntityIndex = -1;
     std::vector<Member> subEntities;
@@ -96,8 +99,10 @@ struct Wiring {
                 if (s_Link.fromID < 0 || s_Link.toID < 0 || static_cast<size_t>(s_Link.fromID) >= s_Data->subEntities.size() ||
                     static_cast<size_t>(s_Link.toID) >= s_Data->subEntities.size())
                     continue;
-                p_Out.push_back({ s_Link.fromID, s_Link.toID, std::string(std::string_view(s_Link.fromPinName)),
-                    std::string(std::string_view(s_Link.toPinName)) });
+                auto& s_Copied = p_Out.emplace_back(s_Link.fromID, s_Link.toID, std::string(std::string_view(s_Link.fromPinName)),
+                    std::string(std::string_view(s_Link.toPinName)));
+                s_Copied.fromPin = WorldScript::PinId(s_Copied.fromPinName.c_str());
+                s_Copied.toPin = WorldScript::PinId(s_Copied.toPinName.c_str());
             }
         };
         s_Copy(p_Data.pinConnections, s_Data->pinConnections);
@@ -140,7 +145,11 @@ struct Connection {
 };
 
 inline std::vector<bool> LocalSources(std::span<const Flow> p_Nodes, std::span<const Connection> p_Connections) {
-    std::vector<bool> s_Sources(p_Nodes.size()), s_Seen(p_Nodes.size());
+    std::vector<bool> s_Sources(p_Nodes.size());
+    if (std::ranges::find(p_Nodes, Flow::LocalPresentation) == p_Nodes.end())
+        return s_Sources;
+
+    std::vector<bool> s_Seen(p_Nodes.size());
     std::vector<std::vector<size_t>> s_Incoming(p_Nodes.size());
     std::vector<size_t> s_Pending;
 
@@ -177,7 +186,7 @@ struct Pin {
     uint32_t id;
     Side side;
 
-    bool operator==(const Pin&) const = default;
+    auto operator<=>(const Pin&) const = default;
 };
 
 struct PinHash {
@@ -249,7 +258,10 @@ private:
 // Keeping the port and its direction distinguishes completion from playback and reset.
 class OutcomeGraph {
 public:
-    void Connect(Pin p_From, Pin p_To) { m_Outgoing[p_From].push_back(p_To); }
+    void Connect(Pin p_From, Pin p_To) {
+        m_Links.emplace_back(p_From, p_To);
+        m_Sorted = false;
+    }
     void CompleteAt(Pin p_Pin) { m_Origins.insert(p_Pin); }
     void Writes(Pin p_Input, const void* p_Value) { m_Writes.try_emplace(p_Input, p_Value); }
 
@@ -257,6 +269,11 @@ public:
     std::unordered_set<const void*> Values() const { return ValuesFrom({ m_Origins.begin(), m_Origins.end() }); }
 
     std::unordered_set<const void*> ValuesFrom(std::vector<Pin> s_Pending, bool p_PositiveOnly = false) const {
+        if (!m_Sorted) {
+            std::ranges::sort(m_Links);
+            m_Sorted = true;
+        }
+
         std::unordered_set<const void*> s_Values;
         std::unordered_set<Pin, PinHash> s_Seen;
         while (!s_Pending.empty()) {
@@ -267,15 +284,17 @@ public:
             if (const auto s_Write = m_Writes.find(s_Pin); s_Write != m_Writes.end() &&
                 (!p_PositiveOnly || s_Pin.id == WorldScript::PinId("SetTrue") || s_Pin.id == WorldScript::PinId("SetCurrent")))
                 s_Values.insert(s_Write->second);
-            if (const auto s_Links = m_Outgoing.find(s_Pin); s_Links != m_Outgoing.end())
-                s_Pending.insert(s_Pending.end(), s_Links->second.begin(), s_Links->second.end());
+            for (const auto& s_Link : std::ranges::equal_range(m_Links, s_Pin, {}, &std::pair<Pin, Pin>::first))
+                s_Pending.push_back(s_Link.second);
         }
         return s_Values;
     }
 
 private:
     std::unordered_set<Pin, PinHash> m_Origins;
-    std::unordered_map<Pin, std::vector<Pin>, PinHash> m_Outgoing;
+    // A mission has hundreds of thousands of links: one sorted list, not a node and a list for each pin.
+    mutable std::vector<std::pair<Pin, Pin>> m_Links;
+    mutable bool m_Sorted = true;
     std::unordered_map<Pin, const void*, PinHash> m_Writes;
 };
 

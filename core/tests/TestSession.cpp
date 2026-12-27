@@ -1445,7 +1445,7 @@ TEST(Session_PauseHoldsBothGames) {
     CHECK(!d.clientWorld.heldPaused);
 }
 
-TEST(Session_RestartReachesThePartnerInTheSameMission) {
+TEST(Session_OnlyTheHostsRestartTakesThePartnerAlong) {
     Duo d(36);
     d.HostLoads(c_Miami, 2);
     d.ClientLoads(c_Miami, 2, 0.f);
@@ -1454,62 +1454,190 @@ TEST(Session_RestartReachesThePartnerInTheSameMission) {
 
     d.client.OnLocalRestart(c_Miami.scene);
     d.Step(0.5);
-    CHECK(d.hostWorld.restarts == 1);
+    CHECK(d.hostWorld.restarts == 0);
+    CHECK(HasNote(d.hostWorld, "your game goes on"));
 
     // A restart of some other mission does nothing here.
     d.host.OnLocalRestart("assembly:/_pro/scenes/missions/paris/_scene_paris.entity");
     d.Step(0.5);
     CHECK(d.clientWorld.restarts == 0);
+
+    d.host.OnLocalRestart(c_Miami.scene);
+    d.Step(0.5);
+    CHECK(d.clientWorld.restarts == 1);
 }
 
-// Loading a save restarted the partner's mission: their outfit, items and progress were gone. They
-// play on, and what happened in their game is told to the one who went back.
-TEST(Session_ALoadedSaveLeavesThePartnerTheirProgress) {
-    for (const bool s_HostLoads : { true, false }) {
-        Duo d(s_HostLoads ? 37 : 38);
+static PlayerKit Waiter() {
+    PlayerKit s_Kit { { "waiter", 1, 0 }, {}, { { "key", 1 } } };
+    s_Kit.xf.pos = { 7.f, 8.f, 0.f };
+    return s_Kit;
+}
+
+// The host's save is for both: loading it, the partner has the outfit, items and place they had
+// when it was made, whatever they did since, and everyone dead in it is dead in their game.
+TEST(Session_TheHostsSaveBringsBothBack) {
+    for (const bool s_FromTheMenu : { false, true }) {
+        Duo d(s_FromTheMenu ? 38 : 37);
         d.HostLoads(c_Miami, 5);
         d.ClientLoads(c_Miami, 5, 0.f);
         d.Start();
         REQUIRE(d.StepUntilSynced(2.0));
-        auto& s_Loader = s_HostLoads ? d.host : d.client;
-        auto& s_LoaderWorld = s_HostLoads ? d.hostWorld : d.clientWorld;
-        auto& s_StayerWorld = s_HostLoads ? d.clientWorld : d.hostWorld;
-
-        s_StayerWorld.KillNpc(0x1001);
-        s_StayerWorld.KnockOutNpc(0x1002);
-        d.Step(1.0);
-        s_StayerWorld.worldSnapshot.events = { { "Coop_QuestItem", "key" } };
-        s_LoaderWorld.worldSnapshot.events = { { "Coop_Story", "old" } };
-
-        // As the game does it: the event first, then the scene is cleared and comes back as saved.
-        s_Loader.OnLocalSaveLoaded(c_Miami.scene);
-        s_Loader.OnLocalSceneUnloaded();
-        d.Step(0.5);
-        CHECK(!d.host.Synced());
-
-        if (s_HostLoads)
-            d.HostLoads(c_Miami, 5);
-        else
-            d.ClientLoads(c_Miami, 5, 0.f);
-
-        CHECK(s_LoaderWorld.npcs[0x1001].Alive());
-        CHECK(d.StepUntilSynced(3.0));
+        d.hostWorld.worldSnapshot.events = { { "Coop_QuestItem", "key" } };
+        d.clientWorld.kit = Waiter();
+        d.hostWorld.KillNpc(0x1001);
         d.Step(2.0);
-        CHECK(s_StayerWorld.restarts == 0);
-        CHECK(s_LoaderWorld.restarts == 0);
-        CHECK(HasNote(s_StayerWorld, "You keep your progress"));
-        CHECK(!s_LoaderWorld.npcs[0x1001].Alive());
-        CHECK((s_LoaderWorld.npcs[0x1002].flags & NpcFlag_Pacified) != 0);
-        CHECK(s_StayerWorld.npcs[0x1003].Alive());
-        CHECK(s_LoaderWorld.npcs[0x1003].Alive());
-        CHECK(s_LoaderWorld.restoredEvents == std::vector<std::string> { "Coop_QuestItem:key" });
-        CHECK(s_StayerWorld.restoredEvents.empty());
 
-        // A real restart afterwards still takes both back.
-        s_Loader.OnLocalRestart(c_Miami.scene);
-        d.Step(0.5);
-        CHECK(s_StayerWorld.restarts == 1);
+        const auto s_Made = d.host.MakeSave();
+        REQUIRE(s_Made.has_value());
+        CHECK(s_Made->dead == 1);
+        const auto s_Save = CoopSave::Read(s_Made->Write());
+        REQUIRE(s_Save.has_value());
+
+        d.clientWorld.kit->outfit.repositoryId = "guard";
+        d.clientWorld.kit->items.clear();
+        d.Step(2.0);
+
+        if (s_FromTheMenu) {
+            d.host.OnLocalSceneUnloaded();
+            d.client.OnLocalSceneUnloaded();
+            d.Step(1.0);
+            d.host.OnLocalSaveLoaded(c_Miami.scene);
+        }
+        else {
+            d.host.OnLocalSaveLoaded(c_Miami.scene);
+            d.host.OnLocalSceneUnloaded();
+            d.Step(0.5);
+            CHECK(d.clientWorld.restarts == 1);
+        }
+
+        // Our game tells none of it any more; the save does.
+        d.hostWorld.worldSnapshot.events.clear();
+        d.hostWorld.LoadScene(c_Miami, 5, 0.f);
+        d.hostWorld.npcs[0x1001].flags &= static_cast<uint8_t>(~NpcFlag_Alive);
+        d.host.RestoreSave(*s_Save);
+        d.host.OnLocalSceneLoaded();
+
+        // Not together in the mission the partner is about to leave.
+        if (!s_FromTheMenu) {
+            d.Step(1.0);
+            CHECK(!d.host.Synced());
+            d.client.OnLocalSceneUnloaded();
+        }
+
+        d.ClientLoads(c_Miami, 5, 0.f);
+        d.clientWorld.kit = PlayerKit { { "suit", 0, 0 }, {}, {} };
+        d.clientWorld.kitsApplied.clear();
+        REQUIRE(d.StepUntilSynced(3.0));
+        d.Step(2.0);
+        REQUIRE(d.clientWorld.kitsApplied.size() == 1);
+        CHECK(d.clientWorld.kitsApplied[0].first.outfit.repositoryId == "waiter");
+        CHECK(d.clientWorld.kitsApplied[0].first.items == Waiter().items);
+        CHECK(Distance(d.clientWorld.kitsApplied[0].first.xf.pos, Waiter().xf.pos) < 0.01f);
+        CHECK(d.clientWorld.kitsApplied[0].second);
+        CHECK(!d.clientWorld.npcs[0x1001].Alive());
+        CHECK(d.clientWorld.npcs[0x1002].Alive());
+        CHECK(d.hostWorld.npcs[0x1002].Alive());
+        CHECK(d.clientWorld.restoredEvents == std::vector<std::string> { "Coop_QuestItem:key" });
+        CHECK(d.hostWorld.restarts == 0);
+
+        // Saved again: what came from the first save is in the second.
+        const auto s_Second = d.host.MakeSave();
+        REQUIRE(s_Second.has_value());
+        CHECK(s_Second->world.events.size() == 1);
     }
+}
+
+// A save from before the mod kept any: they go back too, with what they had just now.
+TEST(Session_AnOldSaveLeavesThePartnerWhatTheyHave) {
+    Duo d(39);
+    d.HostLoads(c_Miami, 2);
+    d.ClientLoads(c_Miami, 2, 0.f);
+    d.Start();
+    REQUIRE(d.StepUntilSynced(2.0));
+    d.clientWorld.kit = Waiter();
+    d.Step(2.0);
+    d.host.OnLocalSaveLoaded(c_Miami.scene);
+    d.host.OnLocalSceneUnloaded();
+    d.Step(0.5);
+    d.client.OnLocalSceneUnloaded();
+    d.HostLoads(c_Miami, 2);
+    d.ClientLoads(c_Miami, 2, 0.f);
+    REQUIRE(d.StepUntilSynced(3.0));
+    d.Step(1.0);
+    REQUIRE(d.clientWorld.kitsApplied.size() == 1);
+    CHECK(d.clientWorld.kitsApplied[0].first.outfit.repositoryId == "waiter");
+}
+
+// The host's restart is from the start, for both. The partner's own brings them back into the
+// host's mission with their things, but not to where they died; a save of theirs has it all.
+TEST(Session_WhoGetsTheirThingsBack) {
+    enum { HostRestarts, ClientRestarts, ClientLoads, LinkBreaks };
+
+    for (const int s_Case : { HostRestarts, ClientRestarts, ClientLoads, LinkBreaks }) {
+        Duo d(50 + s_Case);
+        d.HostLoads(c_Miami, 3);
+        d.ClientLoads(c_Miami, 3, 0.f);
+        d.Start();
+        REQUIRE(d.StepUntilSynced(2.0));
+        d.clientWorld.kit = Waiter();
+        d.hostWorld.KillNpc(0x1001);
+        d.Step(2.0);
+
+        if (s_Case == HostRestarts) {
+            d.host.OnLocalRestart(c_Miami.scene);
+            d.host.OnLocalSceneUnloaded();
+            d.client.OnLocalSceneUnloaded();
+            d.HostLoads(c_Miami, 3);
+            d.ClientLoads(c_Miami, 3, 0.f);
+        }
+        else if (s_Case == LinkBreaks) {
+            d.client.Leave("bye", d.t);
+            d.Step(1.0);
+            d.client.Join(d.net->Open({ 0x0A000002, 50001 }), c_HostEp, d.t);
+        }
+        else {
+            if (s_Case == ClientLoads)
+                d.client.OnLocalSaveLoaded(c_Miami.scene);
+            else
+                d.client.OnLocalRestart(c_Miami.scene);
+
+            d.client.OnLocalSceneUnloaded();
+            d.Step(0.5);
+            d.ClientLoads(c_Miami, 3, 0.f);
+        }
+
+        REQUIRE(d.StepUntilSynced(4.0));
+        d.Step(1.5);
+        CHECK(d.hostWorld.restarts == 0);
+        CHECK(d.clientWorld.kitsApplied.size() == (s_Case == ClientRestarts ? 1u : 0u));
+        CHECK(d.clientWorld.npcs[0x1001].Alive() == (s_Case == HostRestarts));
+
+        if (s_Case == ClientRestarts)
+            CHECK(!d.clientWorld.kitsApplied[0].second);
+    }
+}
+
+// While one of us is in a menu, their game stands still: the other's runs every NPC, and gives
+// them back afterwards.
+TEST(Session_AMenuDoesNotFreezeTheNpcs) {
+    Duo d(60);
+    d.HostLoads(c_Miami, 6);
+    d.ClientLoads(c_Miami, 6, 0.f);
+    d.hostWorld.player.pos = { 500.f, 0.f, 0.f }; // the client is nearer to all of them
+    d.Start();
+    REQUIRE(d.StepUntilSynced(2.0));
+    d.Step(8.0);
+    CHECK(d.host.Status().npcsPuppeted > 0);
+    d.clientWorld.paused = true;
+    d.Step(3.0);
+    CHECK(d.host.Status().npcsPuppeted == 0);
+    d.clientWorld.paused = false;
+    d.Step(10.0);
+    CHECK(d.host.Status().npcsPuppeted > 0);
+    d.hostWorld.paused = true;
+    d.hostWorld.player.pos = {};
+    d.Step(3.0);
+    CHECK(d.host.Status().npcsPuppeted == 6);
 }
 
 TEST(Session_NpcPosesReachTheOtherGame) {

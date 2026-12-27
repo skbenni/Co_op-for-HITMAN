@@ -134,8 +134,6 @@ void Session::Join(std::unique_ptr<IDatagramSocket> p_Socket, const Endpoint& p_
     m_State = SessionState::Connecting;
     m_Message = "Connecting to " + p_Host.ToString() + "...";
     m_ConnectStart = p_Now;
-    m_TellWorld = false;
-    m_LoadedSave = false;
     m_LostConnection = false;
     m_PeerStateAt = -1.0;
     m_PeerBusyUntil = 0.0;
@@ -215,8 +213,6 @@ void Session::Fail(const std::string& p_Reason) {
 void Session::DropPeer(const std::string& p_Reason) {
     Log(LogLevel::Info, "net", "partner gone: %s%s", p_Reason.c_str(), LinkSummary().c_str());
     ResetSceneState();
-    m_TellWorld = false;
-    m_LoadedSave = false;
     m_PeerScene = {};
 
     // A delayed Hello from a connection we already accepted cannot start another session.
@@ -269,6 +265,15 @@ void Session::ResetSceneState() {
 void Session::OnLocalSceneLoaded() {
     ResetSceneState();
     m_LocalInScene = true;
+    m_FreshMission = !m_LoadingSave;
+
+    // A save made without the mod (or before it): the partner gets back what they had just now.
+    if (m_LoadingSave && m_Role == SessionRole::Host && !m_PeerKit && m_LeftKit && m_LeftKit->first == m_World.CurrentScene().scene) {
+        m_PeerKit = m_LeftKit->second;
+        m_PlaceKit = true;
+    }
+
+    m_LoadingSave = false;
 
     if (m_Role == SessionRole::Host) {
         ++m_Epoch;
@@ -294,8 +299,15 @@ void Session::OnLocalSceneLoaded() {
 
 void Session::OnLocalSceneUnloaded() {
     ResetSceneState();
-    m_TellWorld = false;
     m_LocalInScene = false;
+    m_RestartUntil = -1.0;
+    m_SavedWorld = {};
+
+    if (m_PeerKit)
+        m_LeftKit = { m_World.CurrentScene().scene, *m_PeerKit };
+
+    m_PeerKit.reset();
+    m_PlaceKit = false;
 
     if (m_Role == SessionRole::Host) {
         SendSceneInfo();
@@ -584,6 +596,7 @@ void Session::Tick(double p_Now, float p_Dt) {
         UpdateSharedNpcs(p_Now);
         SendNpcCheck(p_Now);
         UpdatePause();
+        UpdateKit(p_Now);
 
         // Walking every actor in the level is the most expensive thing the mod does, so it runs at
         // npcScanRate instead of every frame. The client's blend uses the time since the last scan.
@@ -959,17 +972,21 @@ void Session::HandleMessage(const Message& p_Msg, double p_Now) {
         case MsgType::Restart: {
             MsgRestart s_Restart;
 
-            // Only into the same mission: the partner restarting something else changes nothing here.
-            if (Decode(p_Msg.payload, s_Restart) && m_World.IsInScene() && m_World.CurrentScene().scene == s_Restart.scene) {
-                m_TellWorld = s_Restart.savedGame != 0;
+            if (!Decode(p_Msg.payload, s_Restart))
+                break;
 
-                if (m_TellWorld) {
-                    Log(LogLevel::Info, "sync", "the partner loaded a save: we play on");
-                    m_World.Notify(m_PeerName + " loaded a save. You keep your progress and play on.");
-                    break;
-                }
+            // The host's mission is the one played: a client who goes back does so alone, and comes
+            // into it again.
+            if (m_Role == SessionRole::Host) {
+                m_World.Notify(m_PeerName + (s_Restart.savedGame ? " loaded a save of their own" : " restarted") + ": your game goes on.");
+                break;
+            }
 
-                m_World.Notify(m_PeerName + " restarted the mission.");
+            // Only into the same mission: the host restarting something else changes nothing here.
+            // Nor one we have only just come into: it is as new as a restart would make it.
+            if (m_World.IsInScene() && m_World.CurrentScene().scene == s_Restart.scene && !m_FreshMission) {
+                m_World.Notify(m_PeerName + (s_Restart.savedGame ? " loaded a save: you both go back to it." : " restarted the mission."));
+                m_RestartUntil = p_Now + 30.0;
                 m_World.RestartMission();
             }
 
@@ -1035,7 +1052,6 @@ void Session::HandleMessage(const Message& p_Msg, double p_Now) {
             if (Decode(p_Msg.payload, s_Pause) && IsSynced() && (s_Pause.paused != 0) != m_PartnerPaused) {
                 m_PartnerPaused = s_Pause.paused != 0;
                 m_World.SetPartnerPaused(m_PartnerPaused);
-                m_World.Notify(m_PartnerPaused ? m_PeerName + " paused the game." : m_PeerName + " is back.");
             }
 
             break;
@@ -1210,10 +1226,34 @@ void Session::HandleMessage(const Message& p_Msg, double p_Now) {
             break;
         }
 
+        case MsgType::PlayerKit: {
+            MsgPlayerKit s_Kit;
+
+            if (!Decode(p_Msg.payload, s_Kit) || s_Kit.epoch != m_Epoch || !IsSynced())
+                break;
+
+            if (m_Role == SessionRole::Host) {
+                m_PeerKit = std::move(s_Kit.kit);
+                m_PeerKitOf = m_PeerReconnectKey;
+                break;
+            }
+
+            // One who played on (the link broke for a moment) still has everything.
+            if ((s_Kit.flags & Kit_Has) && m_FreshMission) {
+                Log(LogLevel::Info, "sync", "the host gives back our outfit, %zu kinds of items%s", s_Kit.kit.items.size(),
+                    (s_Kit.flags & Kit_Place) ? " and place" : "");
+                m_World.ApplyKit(s_Kit.kit, (s_Kit.flags & Kit_Place) != 0);
+            }
+
+            m_FreshMission = false;
+            m_KitSettled = true;
+            break;
+        }
+
         case MsgType::WorldStateEvent: {
             MsgMissionEvent s_Event;
 
-            if ((m_Role == SessionRole::Client ? !m_KeepsWorld : m_LoadedSave) && IsSynced() && m_WorldStateEvents < 2048 &&
+            if (m_Role == SessionRole::Client && IsSynced() && m_WorldStateEvents < 2048 &&
                 Decode(p_Msg.payload, s_Event) && s_Event.epoch == m_Epoch) {
                 ++m_WorldStateEvents;
                 m_World.OnPeerWorldState(s_Event.name, s_Event.json);
@@ -1317,7 +1357,7 @@ void Session::SendSceneReady(uint32_t p_Epoch) {
 void Session::UpdateScene() {
     if (m_Role == SessionRole::Client && m_LocalInScene && m_World.IsInScene() && !m_HostScene.Empty()) {
         if (m_World.CurrentScene().SameAs(m_HostScene)) {
-            if (m_LocalReadyEpoch != m_Epoch) {
+            if (m_LocalReadyEpoch != m_Epoch && m_TickNow >= m_RestartUntil) {
                 m_LocalReadyEpoch = m_Epoch;
                 SendSceneReady(m_Epoch);
             }
@@ -1363,13 +1403,18 @@ void Session::OnSyncChanged(bool p_Synced) {
         m_World.BeginWorldSync(m_Role == SessionRole::Host);
         UpdateOutfit();
 
-        m_KeepsWorld = std::exchange(m_TellWorld, false);
+        m_KitSettled = false;
+        m_SentKit = {};
 
-        if (m_Role == SessionRole::Host || m_KeepsWorld)
+        if (m_Role == SessionRole::Host) {
             SendWorldSnapshot();
-
-        if (m_KeepsWorld)
             SendNpcsDown();
+
+            const bool s_Has = m_PeerKit && (m_PeerKitOf.empty() || m_PeerKitOf == m_PeerReconnectKey);
+            m_Conn->SendReliable(MsgType::PlayerKit, Encode(MsgPlayerKit { m_Epoch,
+                static_cast<uint8_t>(s_Has ? Kit_Has | (m_PlaceKit ? Kit_Place : 0) : 0), s_Has ? *m_PeerKit : PlayerKit {} }));
+            m_PlaceKit = false;
+        }
 
         Log(LogLevel::Info, "sync", "together in the mission (epoch %u, %s)", m_Epoch, m_World.CurrentScene().scene.c_str());
         m_World.Notify("Co-op active: " + m_PeerName + " is in the mission with you.");
@@ -1414,9 +1459,15 @@ void Session::OnSyncChanged(bool p_Synced) {
     m_LastCheck = {};
 }
 
+WorldSnapshot Session::CurrentWorld() const {
+    WorldSnapshot s_World = m_SavedWorld, s_Live;
+    m_World.CollectWorldSnapshot(s_Live);
+    s_World.Merge(s_Live);
+    return s_World;
+}
+
 void Session::SendWorldSnapshot() {
-    WorldSnapshot s_World;
-    m_World.CollectWorldSnapshot(s_World);
+    WorldSnapshot s_World = CurrentWorld();
 
     // Queue the complete state before later live changes. The connection's reliable window
     // paces its delivery and gives subsequent changes precedence over restored values.
@@ -2176,35 +2227,78 @@ void Session::ReportNpcKnockout(const NpcState& p_Npc, uint32_t p_TimeMs) {
         m_Conn->SendReliable(MsgType::NpcKnockedOut, Encode(MakeNpcOutcome(p_Npc, p_TimeMs)));
 }
 
-// The partner went back to a save: whoever went down since is up again in their game.
+// Host: who is down in our mission. Theirs may have begun after they fell, or before the save that
+// has them dead: they stood there again.
 void Session::SendNpcsDown() {
     const auto s_Time = static_cast<uint32_t>(static_cast<uint64_t>(m_TickNow * 1000.0));
     size_t s_Told = 0;
 
     for (const auto& s_Npc : Npcs()) {
-        const MsgNpcDied s_Outcome { m_Epoch, s_Npc.id, s_Time, s_Npc.xf };
-
-        if (!s_Npc.Alive()) {
-            if (m_Role == SessionRole::Host)
-                m_HostNpcAlive[s_Npc.id] = false;
-            else {
-                m_ClientNpcAlive[s_Npc.id] = false;
-                m_KillRequested.insert(s_Npc.id);
-            }
-
-            m_Conn->SendReliable(m_Role == SessionRole::Host ? MsgType::NpcDied : MsgType::NpcKillRequest, Encode(s_Outcome));
-        }
-        else if (KnockedOut(s_Npc)) {
-            m_KnownDown.insert(s_Npc.id);
-            m_Conn->SendReliable(MsgType::NpcKnockedOut, Encode(s_Outcome));
-        }
-        else
+        if ((s_Npc.Alive() && !KnockedOut(s_Npc)) || (s_Npc.flags & NpcFlag_Absent))
             continue;
 
+        const MsgNpcDied s_Outcome { m_Epoch, s_Npc.id, s_Time, s_Npc.xf };
+
+        if (s_Npc.Alive())
+            m_KnownDown.insert(s_Npc.id);
+        else
+            m_HostNpcAlive[s_Npc.id] = false;
+
+        m_Conn->SendReliable(s_Npc.Alive() ? MsgType::NpcKnockedOut : MsgType::NpcDied, Encode(s_Outcome));
         ++s_Told;
     }
 
-    Log(LogLevel::Info, "sync", "the partner is back from a save: told them our world, %zu NPCs down", s_Told);
+    Log(LogLevel::Info, "sync", "told the partner %zu NPCs are down", s_Told);
+}
+
+// Client: what our 47 wears and carries and where he is, for the host to keep.
+void Session::UpdateKit(double p_Now) {
+    if (m_Role != SessionRole::Client || !IsSynced() || !m_KitSettled || p_Now < m_NextKitCheck)
+        return;
+
+    m_NextKitCheck = p_Now + 1.0;
+    PlayerKit s_Kit;
+
+    if (!m_World.GetLocalKit(s_Kit))
+        return;
+
+    const bool s_Moved = p_Now - m_KitSentAt > 2.0 && Distance(s_Kit.xf.pos, m_SentKit.xf.pos) > 0.5f;
+
+    if (!s_Moved && s_Kit.outfit == m_SentKit.outfit && s_Kit.items == m_SentKit.items)
+        return;
+
+    m_Conn->SendReliable(MsgType::PlayerKit, Encode(MsgPlayerKit { m_Epoch, Kit_Has, s_Kit }));
+    m_SentKit = std::move(s_Kit);
+    m_KitSentAt = p_Now;
+}
+
+std::optional<CoopSave> Session::MakeSave() {
+    CoopSave s_Save;
+    OutfitDesc s_Outfit;
+
+    if (m_Role != SessionRole::Host || !m_World.IsInScene() || !m_World.GetLocalAvatar(s_Save.host))
+        return std::nullopt;
+
+    m_World.GetLocalOutfit(s_Outfit);
+    s_Save.scene = m_World.CurrentScene().scene;
+    s_Save.hostOutfit = s_Outfit.repositoryId;
+    s_Save.dead = static_cast<uint32_t>(std::ranges::count_if(Npcs(), [](const NpcState& p_Npc) { return !p_Npc.Alive(); }));
+    s_Save.partner = m_PeerKit;
+    s_Save.world = CurrentWorld();
+    return s_Save;
+}
+
+void Session::RestoreSave(const CoopSave& p_Save) {
+    if (m_Role != SessionRole::Host)
+        return;
+
+    m_SavedWorld = p_Save.world;
+
+    if (p_Save.partner) {
+        m_PeerKit = p_Save.partner;
+        m_PeerKitOf.clear();
+        m_PlaceKit = true;
+    }
 }
 
 void Session::UpdateLink(double p_Now) {
@@ -2252,14 +2346,21 @@ void Session::UpdateLink(double p_Now) {
 }
 
 void Session::OnLocalSaveLoaded(const std::string& p_Scene) {
-    m_LoadedSave = true;
+    if (std::exchange(m_LoadingSave, true))
+        return;
 
     if (m_Conn && m_State == SessionState::Connected)
         m_Conn->SendReliable(MsgType::Restart, Encode(MsgRestart { p_Scene, 1 }));
 }
 
 void Session::OnLocalRestart(const std::string& p_Scene) {
-    m_LoadedSave = false;
+    m_LoadingSave = false;
+
+    // From the start again, for both.
+    if (m_Role == SessionRole::Host) {
+        m_PeerKit.reset();
+        m_LeftKit.reset();
+    }
 
     if (m_Conn && m_State == SessionState::Connected)
         m_Conn->SendReliable(MsgType::Restart, Encode(MsgRestart { p_Scene }));
@@ -2502,6 +2603,12 @@ void Session::UpdateSharedNpcs(double p_Now) {
                 if (s_HostTalk || s_ClientTalk) {
                     // A player's accepted Talk To request takes precedence over an ambient screenplay.
                     s_ChangeOwner(s_HostTalk == s_ClientTalk ? s_Owner : s_HostTalk ? NpcOwner_Host : NpcOwner_Client);
+                    continue;
+                }
+
+                // One of us is in a menu and their game stands still: the other's runs everybody.
+                if (m_SentPause != m_PartnerPaused) {
+                    s_ChangeOwner(m_SentPause ? NpcOwner_Client : NpcOwner_Host);
                     continue;
                 }
                 if (s_HostScene || s_ClientScene) {

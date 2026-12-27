@@ -39,6 +39,7 @@ const char* MsgTypeName(MsgType p_Type) {
         case MsgType::NpcClaim: return "NpcClaim";
         case MsgType::Body: return "Body";
         case MsgType::WorldStateEvent: return "WorldStateEvent";
+        case MsgType::PlayerKit: return "PlayerKit";
         case MsgType::Pose: return "Pose";
         case MsgType::VictimPose: return "VictimPose";
         default: return "Unknown";
@@ -1061,6 +1062,38 @@ bool MsgSkeleton::Read(ByteReader& r) {
         if (parents[i] < -1 || parents[i] >= static_cast<int16_t>(i))
             return r.Fail();
     }
+
+    return true;
+}
+
+void MsgPlayerKit::Write(ByteWriter& w) const {
+    w.U32(epoch);
+    w.U8(flags);
+    w.Str(kit.outfit.repositoryId);
+    w.I32(kit.outfit.charset);
+    w.I32(kit.outfit.variation);
+    WriteTransform(w, kit.xf);
+    const auto s_Count = std::min(kit.items.size(), kMaxKitItems);
+    w.U8(static_cast<uint8_t>(s_Count));
+
+    for (size_t i = 0; i < s_Count; ++i) {
+        w.Str(kit.items[i].repositoryId);
+        w.U8(kit.items[i].count);
+    }
+}
+
+bool MsgPlayerKit::Read(ByteReader& r) {
+    uint8_t s_Count;
+
+    if (!r.U32(epoch) || !r.U8(flags) || !r.Str(kit.outfit.repositoryId, 64) || !r.I32(kit.outfit.charset) || !r.I32(kit.outfit.variation) ||
+        !ReadTransform(r, kit.xf) || !r.U8(s_Count) || s_Count > kMaxKitItems)
+        return r.Fail();
+
+    kit.items.resize(s_Count);
+
+    for (auto& s_Item : kit.items)
+        if (!r.Str(s_Item.repositoryId, 64) || !r.U8(s_Item.count))
+            return false;
 
     return true;
 }

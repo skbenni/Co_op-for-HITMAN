@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <thread>
 
@@ -650,16 +651,29 @@ int RunBot(const std::string& p_Address, const std::string& p_CommandFile) {
 
             Log("Alert %d on %zu NPCs near the host.", s_Tension, s_World.alerts.size());
         }
+        else if (p_Command.rfind("kit ", 0) == 0) {
+            // kit <outfit> [item]...: what the bot wears and carries, for the host to keep.
+            PlayerKit s_Kit;
+            s_Kit.xf = s_World.player;
+            std::istringstream s_In(p_Command.substr(4));
+            s_In >> s_Kit.outfit.repositoryId;
+
+            for (std::string s_Item; s_In >> s_Item;)
+                s_Kit.items.push_back({ s_Item, 1 });
+
+            s_World.kit = s_Kit;
+            Log("Wearing %s, carrying %zu items.", s_Kit.outfit.repositoryId.c_str(), s_Kit.items.size());
+        }
         else if (p_Command == "restart") {
             // As if the bot restarted the mission it shares with the host.
             if (s_World.inScene) {
                 s_Session.OnLocalRestart(s_World.scene.scene);
-                Log("Restarted the mission (the host's game should restart too).");
+                Log("Restarted the mission (the host's game should go on).");
             }
         }
         else if (p_Command == "pause on" || p_Command == "pause off") {
             s_World.paused = p_Command == "pause on";
-            Log(s_World.paused ? "Pause menu open (the host's game should pause)." : "Pause menu closed.");
+            Log(s_World.paused ? "Pause menu open (the host's game keeps running unless it is set to pause too)." : "Pause menu closed.");
         }
         else if (p_Command == "quit") {
             s_Quit = true;
@@ -826,7 +840,7 @@ int RunBot(const std::string& p_Address, const std::string& p_CommandFile) {
         }
     };
 
-    size_t s_PeerItemsSeen = 0;
+    size_t s_PeerItemsSeen = 0, s_KitsSeen = 0;
 
     while (!s_Quit) {
         const double s_Now = Now();
@@ -859,6 +873,12 @@ int RunBot(const std::string& p_Address, const std::string& p_CommandFile) {
                     Command(s_Cmd);
                 }
             }
+        }
+
+        for (; s_KitsSeen < s_World.kitsApplied.size(); ++s_KitsSeen) {
+            const auto& [s_Kit, s_Place] = s_World.kitsApplied[s_KitsSeen];
+            Log("Given back: %s, %zu items%s, at (%.2f, %.2f, %.2f).", s_Kit.outfit.repositoryId.c_str(), s_Kit.items.size(),
+                s_Place ? ", our place" : "", s_Kit.xf.pos.x, s_Kit.xf.pos.y, s_Kit.xf.pos.z);
         }
 
         // Bodies the host moved or put away, and items it took or let go of.

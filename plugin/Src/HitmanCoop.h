@@ -115,6 +115,17 @@ private:
     std::string m_ClearedMission; // the mission a full clear left, until the next scene
     bool m_JoinPending = false;   // back in a scene, the partner not told yet
     std::atomic<bool> m_SaveSeen { false }; // the game read a save since the last clear
+    // The host's saves are for both players: beside each of the game's, one of ours (coop::CoopSave).
+    DECLARE_PLUGIN_DETOUR(HitmanCoop, bool, OnQuickSave, ZSaveSlotManager* th, SSaveGameMetaData& p_Meta, TFnSaveStatusCallback* p_Callback,
+        TArrayRef<uint32_t> p_Resources);
+    void WriteCoopSave();
+    bool FindCoopSave();
+    static inline std::atomic<bool> s_SaveMade { false }; // the autosave's hook has no plugin to go to
+    std::string m_AutoSaveStatus;
+    bool m_SaveLoading = false;      // our game is loading a save
+    double m_SaveLoadedAt = -1.0;    // the mission of it is playing since
+    std::optional<coop::CoopSave> m_LoadedSave; // of the mission we are in, for hosting later
+    bool m_WasTogether = false;      // with a partner in the mission we are in
     bool m_RestartTold = false;   // this restart was seen by its event, before the clear
     DECLARE_PLUGIN_DETOUR(HitmanCoop, bool, OnActorHit, IBaseCharacter* th, const SHitInfo& p_HitInfo);
     DECLARE_PLUGIN_DETOUR(HitmanCoop, bool, OnFireProjectiles, ZHM5ItemWeapon* th, bool p_MayStartSound);
@@ -409,7 +420,7 @@ private:
     bool m_ShowHud = true;
     bool m_ShowNameTag = true;
     bool m_ShowMarks = true;
-    bool m_PauseTogether = true;
+    bool m_PauseTogether = false;
     bool m_AutoReconnect = true;
     bool m_ShowRadar = true;
     bool m_ShowCompass = false;
@@ -446,7 +457,7 @@ private:
     void RememberJoin(const std::string& p_Address);
 
     // Settings shared with the game thread.
-    std::atomic<bool> m_PauseTogetherSetting { true };
+    std::atomic<bool> m_PauseTogetherSetting { false };
     std::atomic<bool> m_SoundsSetting { true };
     std::atomic<bool> m_StreamerSetting { false };
     std::atomic<bool> m_MapNoPauseSetting { false };

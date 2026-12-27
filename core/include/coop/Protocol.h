@@ -39,7 +39,8 @@ namespace coop {
 //     release poses and support for the extended drag contact format.
 // 47: host grants Talk To activations and publishes mission controller state.
 // 48: a loaded save is told apart from a restart.
-constexpr uint32_t kProtocolVersion = 48;
+// 49: the host keeps the partner's outfit, items and place, and gives them back.
+constexpr uint32_t kProtocolVersion = 49;
 constexpr size_t kReconnectKeyLength = 32;
 
 constexpr uint16_t kDefaultPort = 47047;
@@ -84,6 +85,7 @@ enum class MsgType : uint8_t {
     NpcClaim,
     Body,
     WorldStateEvent,
+    PlayerKit,
     Count,
 };
 
@@ -512,7 +514,7 @@ struct MsgPause {
 };
 
 // The sender restarted this mission (the scene); the receiver restarts it too. With savedGame the
-// sender loaded a save of it instead, and the receiver plays on. Reliable.
+// sender loaded a save of it instead. Only the host's takes the other along. Reliable.
 struct MsgRestart {
     std::string scene;
     uint8_t savedGame = 0;
@@ -522,6 +524,38 @@ struct MsgRestart {
         w.U8(savedGame);
     }
     bool Read(ByteReader& r) { return r.Str(scene, 256) && r.U8(savedGame) && savedGame <= 1; }
+};
+
+struct KitItem {
+    std::string repositoryId;
+    uint8_t count = 1;
+
+    bool operator==(const KitItem&) const = default;
+};
+
+constexpr size_t kMaxKitItems = 64;
+
+// A player's 47 as a save would have it: what they wear and carry, and where they are.
+struct PlayerKit {
+    OutfitDesc outfit;
+    Transform xf;
+    std::vector<KitItem> items; // sorted by repositoryId
+};
+
+// Client -> host whenever it changes, for the host to keep. Host -> client once each time they come
+// together: what was kept (Kit_Has), for a client whose mission has just begun. Reliable.
+enum KitFlags : uint8_t {
+    Kit_Has = 1 << 0,
+    Kit_Place = 1 << 1, // put them where they were, too: the host loaded a save
+};
+
+struct MsgPlayerKit {
+    uint32_t epoch = 0;
+    uint8_t flags = 0;
+    PlayerKit kit;
+
+    void Write(ByteWriter& w) const;
+    bool Read(ByteReader& r);
 };
 
 // A line of chat (or a quick message) from the sender's player. Reliable.

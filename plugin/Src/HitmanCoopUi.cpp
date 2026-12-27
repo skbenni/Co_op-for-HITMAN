@@ -1948,7 +1948,7 @@ void HitmanCoop::DrawSettingsTab() {
 
     if (ImGui::CollapsingHeader(ICON_MD_GROUPS " Playing together", ImGuiTreeNodeFlags_DefaultOpen)) {
         s_Changed |= Kit::WrappedCheckbox("Follow the host's mission when I start one at the same location", &m_FollowHost);
-        s_Changed |= Kit::WrappedCheckbox("Pause together (my partner's pause menu pauses my game)", &m_PauseTogether);
+        s_Changed |= Kit::WrappedCheckbox("Pause my game too while my partner is in a menu", &m_PauseTogether);
         ImGui::BeginDisabled(!m_PauseTogether);
         s_Changed |= Kit::WrappedCheckbox("...but not when they only look at their map, notebook or phone", &m_MapNoPause);
         Kit::SameLineIfFits(Kit::StandardButtonWidth(ICON_MD_VISIBILITY " Preview the pause screen"));

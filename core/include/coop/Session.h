@@ -5,12 +5,14 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 #include "Connection.h"
+#include "CoopSave.h"
 #include "Interpolation.h"
 #include "Log.h"
 #include "Protocol.h"
@@ -20,12 +22,6 @@
 namespace coop {
 
 enum class NpcPlacement { Applied, Protected, Missing, Rejected };
-
-struct WorldSnapshot {
-    std::vector<ItemChange> items;
-    std::vector<BodyFrame> bodies;
-    std::vector<MsgMissionEvent> events;
-};
 
 struct BodyUpdates {
     std::vector<BodyFrame> changes;
@@ -148,6 +144,10 @@ public:
     // Our player has paused (a pause menu is open); the partner has, so hold ours paused too.
     virtual bool IsLocallyPaused() const { return false; }
     virtual void SetPartnerPaused(bool /*p_Paused*/) {}
+    // Our 47 as a save would have it; nothing while there is none, or one given back is still coming.
+    virtual bool GetLocalKit(PlayerKit& /*p_Out*/) const { return false; }
+    // What we had before our mission began anew (p_Place: where we were, too).
+    virtual void ApplyKit(const PlayerKit& /*p_Kit*/, bool /*p_Place*/) {}
     // The partner restarted the mission we are both in: restart ours the way the pause menu does.
     virtual void RestartMission() {}
 
@@ -325,8 +325,15 @@ public:
     void SetLocalPlayerState(const MsgPlayerState& p_State) { m_LocalState = p_State; }
     // Our player restarted p_Scene (not one restarted for the partner): theirs restarts too.
     void OnLocalRestart(const std::string& p_Scene);
-    // Our player loaded a save of p_Scene: the partner plays on, and tells us their world once we are back.
+    // Our player loaded a save of p_Scene. The host's takes the partner along: their mission begins
+    // anew, and they get back what the save (RestoreSave), or else we, last knew of them.
     void OnLocalSaveLoaded(const std::string& p_Scene);
+    // On joining from inside a mission: whether we were ever together in it.
+    void SetFreshMission(bool p_Fresh) { m_FreshMission = p_Fresh; }
+    // Host, in a mission: everything the game's own save doesn't hold.
+    std::optional<CoopSave> MakeSave();
+    // Host: the save our game has just loaded, before OnLocalSceneLoaded (or on hosting in it).
+    void RestoreSave(const CoopSave& p_Save);
 
     // Our game has a reason to run an NPC itself: our 47 hit it (a shot, a thrown item, a blow),
     // or it started looking into something only our game knows of (a coin our 47 threw). If the
@@ -524,6 +531,8 @@ private:
     void OnSyncChanged(bool p_Synced);
     void SendWorldSnapshot();
     void SendNpcsDown();
+    WorldSnapshot CurrentWorld() const;
+    void UpdateKit(double p_Now);
 
     void DropPeer(const std::string& p_Reason);
     void Fail(const std::string& p_Reason);
@@ -636,9 +645,20 @@ private:
     double m_NextSkeletonCheck = 0.0;
     std::vector<int16_t> m_SkeletonScratch;
     size_t m_WorldStateEvents = 0;
-    bool m_LoadedSave = false; // we loaded a save: the partner's world, played on, is taken over
-    bool m_TellWorld = false;  // the partner loaded a save: told our world when they are back
-    bool m_KeepsWorld = false; // ... and in this sync ours is the one that counts
+
+    // Host: the partner's 47 as last told, given back when their mission begins anew.
+    std::optional<PlayerKit> m_PeerKit;
+    bool m_PlaceKit = false;
+    std::string m_PeerKitOf; // whose (their reconnect key); empty: whoever plays with us
+    std::optional<std::pair<std::string, PlayerKit>> m_LeftKit; // of the mission we left, for a save of it
+    WorldSnapshot m_SavedWorld; // from the save we loaded: our game no longer tells it
+    // Client: ours.
+    bool m_FreshMission = false; // ours began anew since we were last together
+    bool m_KitSettled = false;   // the host has said what they kept: ours can be told
+    PlayerKit m_SentKit;
+    double m_NextKitCheck = 0.0, m_KitSentAt = -100.0;
+    double m_RestartUntil = -1.0; // our mission is about to restart: not together until it has
+    bool m_LoadingSave = false;
 
     // NPCs
     uint32_t m_NpcTick = 0;

@@ -27,6 +27,22 @@ namespace {
         }
     };
     CallPatch g_Clear;
+    CallPatch g_AutoSave;
+    void (*g_Saved)() = nullptr;
+
+    // The autosave's call of the slot manager's writer (3.300.1 +0x96fbe): (manager, metadata, callback).
+    constexpr const char* c_AutoSavePattern = "88 44 24 50 FF 15 ?? ?? ?? ?? 4C 8D 85 88 00 00 00 48 89 85 C0 00 00 00 "
+        "48 8D 54 24 50 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 84 C0 0F 84";
+    constexpr uintptr_t c_AutoSaveCall = 36;
+
+    bool WriteThenTell(void* p_Manager, void* p_Meta, void* p_Callback) {
+        const bool s_Written = reinterpret_cast<bool (*)(void*, void*, void*)>(g_AutoSave.target.load())(p_Manager, p_Meta, p_Callback);
+
+        if (s_Written)
+            g_Saved();
+
+        return s_Written;
+    }
 
     std::mutex g_AfterMutex;
     const void* g_Scene = nullptr;
@@ -142,9 +158,23 @@ std::string CallPatch::Install(uintptr_t s_Call, uint64_t s_Step, uint64_t p_Wra
     return "on (" + Offset(site) + ")";
 }
 
+std::string SceneClearHook::InstallAutoSave(void (*p_Saved)()) {
+    const auto s_Found = CrashGuards::FindAll(c_AutoSavePattern);
+
+    if (s_Found.size() != 1)
+        return "off: its call was found " + std::to_string(s_Found.size()) + " times in this game build";
+
+    const uintptr_t s_Call = s_Found[0] + c_AutoSaveCall;
+    int32_t s_Rel;
+    std::memcpy(&s_Rel, reinterpret_cast<const void*>(s_Call + 1), sizeof(s_Rel));
+    g_Saved = p_Saved;
+    return g_AutoSave.Install(s_Call, s_Call + 5 + s_Rel, reinterpret_cast<uint64_t>(&WriteThenTell));
+}
+
 void SceneClearHook::Uninstall() {
     SetAfterSceneDeleted(nullptr, {});
     g_Clear.Restore();
+    g_AutoSave.Restore();
 }
 
 bool SceneClearHook::Installed() { return g_Clear.site != 0; }

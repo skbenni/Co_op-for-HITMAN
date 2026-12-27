@@ -2,8 +2,8 @@ Installiere für mich die Koop-Mod „Story-Koop" für HITMAN World of Assassina
 
 Quelle (nur diese verwenden):
 - Projekt: https://github.com/skbenni/story-koop
-- Datei: https://github.com/skbenni/story-koop/releases/download/v0.15.0-story4/Story-Koop-0.15.0-story4.zip
-- SHA-256: b6c17784360a281353247fc0f230c01469345b5b93c148ec14287a26c8a020c2
+- Datei: https://github.com/skbenni/story-koop/releases/download/v0.15.0-story5/Story-Koop-0.15.0-story5.zip
+- SHA-256: f2b79d206b6b2b30ce9603f8d7ba90de29f2d18608904fc4362d6c814f17fe44
 
 Schritte:
 1. Prüfe, ob HITMAN3.exe läuft. Wenn ja, bitte mich, das Spiel zu schließen, und warte. Beende es nicht selbst.

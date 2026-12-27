@@ -686,6 +686,10 @@ def scenario_bodies(g, r, ctx):
     for place, down in [("lonely 0.7", "knockout 3 1"), ("lonely 0.7", "takedown 2 1"), ("behind 0.7", "takedown 2 1")]:
         g.command(place)
         time.sleep(2)
+        # A new area can bring up a training hint, which stops our game until it is closed.
+        if re.match(r"puppets \d+, client owns (\d+), \1 npcs", (g.status() or {}).get("shared", "")):
+            g.press("KBMButtonA")
+            time.sleep(1)
         g.command(down)
         time.sleep(9)  # it falls and comes to rest
         g.command("body")
@@ -719,7 +723,7 @@ def scenario_bodies(g, r, ctx):
     # (The drag's target is a fixed spot ahead of our 47: how far that is from where the body lies
     # depends on where it fell, under a metre this layout.)
     s0 = moved("dragged (the partner's stream)", "bodymove drag", shot_after=1.5, wait=15, at_least=0.5)
-    r.check("dragged, it is pulled along", g.wait_log(r"pulled along with their drag", 2, s0) is not None)
+    r.check("dragged, it is pulled along", g.wait_log(r"in the partner's hands", 2, s0) is not None)
     g.command("bodymove")
     r.note(g.wait_log(r"bodymove *\| \d+ being placed", 5, s0) or "(no bodymove summary)")
 
@@ -755,7 +759,7 @@ def scenario_restart(g, r, ctx):
         r.check("restart needs the npc scenario first", False)
         return
 
-    for who, restart in (("local", g.command), ("partner", ctx["partner"].send)):
+    for who, restart in (("local", g.command),):
         epoch, scene = s["epoch"], s["scene"]
         skipped = s["npc"]["emptyCandidates"]
         start = len(g.log())
@@ -779,6 +783,15 @@ def scenario_restart(g, r, ctx):
                 and re.search(r"lifetime\s*\| kept the stand-in", since) is None,
                 (re.findall(r"lifetime\s*\| (?:deleted|kept) the stand-in.*", since) or ["neither line"]))
         g.shot(f"after-{who}-restart")
+
+    # The partner starting over leaves the host's mission as it is: only the host decides about both.
+    start, scene = len(g.log()), s["scene"]
+    ctx["partner"].send("restart")
+    r.check("partner restart leaves our side running", g.wait_log(r"restarted: your game goes on", 30, start) is not None)
+    s = g.wait("together again after the partner's restart",
+               lambda s: s.get("inScene") and s.get("synced") and s.get("scene") == scene, 150)
+    r.check("partner restart doesn't clear our scene",
+            g.running() and not re.search(r"scene\s+\| clearing \(", "\n".join(g.log()[start:])))
 
 
 def scenario_pickup(g, r, ctx):

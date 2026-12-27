@@ -16,4 +16,8 @@ namespace SceneClearHook {
     // Runs p_After once after the matching scene's entities are deleted. It runs without the
     // session lock and owns what it needs. Clear a pending callback with nullptr and {}.
     void SetAfterSceneDeleted(const void* p_Scene, std::function<void()> p_After);
+
+    // The game's autosave writes its file past ZSaveSlotManager::QuickSave, so that hook never sees
+    // one. p_Saved runs after each, on the game's thread. Retargets its call the same way.
+    std::string InstallAutoSave(void (*p_Saved)());
 }

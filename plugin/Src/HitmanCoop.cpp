@@ -3,6 +3,7 @@
 #include "SceneClearHook.h"
 #include "ActorMotion.h"
 #include "CoopText.h"
+#include "MouseLock.h"
 #include "SteamLink.h"
 #include "CrashTrace.h"
 #include "BlackBox.h"
@@ -22,9 +23,11 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <ctime>
 #include <chrono>
 #include <exception>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <sstream>
 #include <thread>
@@ -338,6 +341,8 @@ HitmanCoop::~HitmanCoop() {
 
     if (m_Session && m_Session->Active())
         m_Session->Leave("Game closed", Now());
+
+    MouseLock::Release();
 }
 
 void HitmanCoop::Init() {
@@ -349,10 +354,13 @@ void HitmanCoop::Init() {
     Logger::Info("[HitmanCoop] Game patches applied: {} of {} ({}).", s_Patches, CrashGuards::Count(), CrashGuards::Report());
     // Where the stand-in is deleted in the game's scene clear (StandInRetire.h).
     Logger::Info("[HitmanCoop] Scene clear hook: {}.", SceneClearHook::Install());
+    m_AutoSaveStatus = SceneClearHook::InstallAutoSave([] { s_SaveMade = true; });
     // Characters the mod moves keep the game's motion component in step (ActorMotionCode.h).
     m_ActorMotionStatus = ActorMotion::Install();
     m_OrderHoldStatus = ActorMotion::InstallOrderHold();
     Logger::Info("[HitmanCoop] Character motion sync: {}.", m_ActorMotionStatus);
+
+    Logger::Info("[HitmanCoop] Mouse kept in the window only while it is in front: {}.", MouseLock::Install());
 
     Hooks::ZEntitySceneContext_LoadScene->AddDetour(this, &HitmanCoop::OnLoadScene);
     if (Hooks::ZTemplateEntityBlueprintFactory_ZTemplateEntityBlueprintFactory)
@@ -368,6 +376,7 @@ void HitmanCoop::Init() {
     Hooks::ZAchievementManagerSimple_OnEventSent->AddDetour(this, &HitmanCoop::OnEventSent);
     Hooks::ZLevelManager_SetGameState->AddDetour(this, &HitmanCoop::OnSetGameState);
     Hooks::ZGameUIManagerEntity_TryOpenMenu->AddDetour(this, &HitmanCoop::OnTryOpenMenu);
+    Hooks::ZSaveSlotManager_QuickSave->AddDetour(this, &HitmanCoop::OnQuickSave);
     Hooks::ZApplicationEngineWin32_OnMainWindowActivated->AddDetour(this, &HitmanCoop::OnWindowActivated);
     // The script sync (WorldScript.h). [sync] scripted_actions = false: watched, never shared.
     WorldScript::SetShared(GetSettingBool("sync", "scripted_actions", true));
@@ -490,6 +499,7 @@ void HitmanCoop::WriteLogHeader(int p_Patches) {
         SceneClearHook::Installed() ? "on" : "off (its call site wasn't found in this game build: the partner is shown by marker only)");
     // Without it the stand-in and the partner's NPCs can be turned back by the game (ActorMotionCode.h).
     CoopLog::Fmt(LogLevel::Info, "start", "body sync v40: native HUD, local drag, blended release");
+    CoopLog::Fmt(m_AutoSaveStatus.starts_with("on") ? LogLevel::Info : LogLevel::Warn, "start", "autosaves kept for both: %s", m_AutoSaveStatus.c_str());
     CoopLog::Fmt(ActorMotion::Installed() ? LogLevel::Info : LogLevel::Warn, "start", "character motion sync: %s%s", m_ActorMotionStatus.c_str(),
         ActorMotion::Installed() ? "" : " (the partner's stand-in may face a fixed way after a vault)");
     CoopLog::Fmt(ActorMotion::OrderHoldInstalled() ? LogLevel::Info : LogLevel::Warn, "start", "puppets' movement orders held: %s%s",
@@ -717,7 +727,7 @@ void HitmanCoop::LoadSettings() {
     m_ShowHud = GetSettingBool("general", "show_hud", true);
     m_ShowNameTag = GetSettingBool("general", "show_name_tag", true);
     m_ShowMarks = GetSettingBool("general", "show_marks", true);
-    m_PauseTogether = GetSettingBool("general", "pause_together", true);
+    m_PauseTogether = GetSettingBool("general", "pause_with_partner", false);
     m_AutoReconnect = GetSettingBool("general", "auto_reconnect", true);
     m_HidePartnerKills = GetSettingBool("online", "hide_partner_kills_from_game", false);
     m_ShowRadar = GetSettingBool("general", "show_radar", true);
@@ -891,7 +901,7 @@ void HitmanCoop::SaveSettings() {
     }
     SetSettingBool("log", "show_addresses", m_LogAddresses);
     SetSettingBool("general", "show_marks", m_ShowMarks);
-    SetSettingBool("general", "pause_together", m_PauseTogether);
+    SetSettingBool("general", "pause_with_partner", m_PauseTogether);
     SetSettingBool("general", "auto_reconnect", m_AutoReconnect);
     SetSettingBool("general", "show_radar", m_ShowRadar);
     SetSettingBool("general", "sounds", m_Sounds);
@@ -1598,6 +1608,9 @@ void HitmanCoop::ProcessCommands(double p_Now) {
 
             // And Steam friends, through Steam (invites, Join Game), on a Steam copy.
             m_Session->Host(std::make_unique<coop::MultiSocket>(std::move(s_Udp), std::move(s_Relay), SteamLink::OpenSocket()));
+
+            if (m_LoadedSave && m_World.IsInScene())
+                m_Session->RestoreSave(*m_LoadedSave);
         }
         else {
             std::string s_Code;
@@ -1650,6 +1663,7 @@ void HitmanCoop::ProcessCommands(double p_Now) {
             }
 
             m_Session->Join(std::move(s_Socket), s_Host, p_Now);
+            m_Session->SetFreshMission(!m_WasTogether);
         }
     }
 }
@@ -1815,25 +1829,48 @@ void HitmanCoop::OnFrameUpdate(const SGameUpdateEvent& p_UpdateEvent) {
     // once the game is past the state in which it reads a save, so the session waits for that.
     m_JoinPending |= s_JustEntered;
     const int s_Level = m_LevelState;
-    const bool s_Enter = m_JoinPending && (m_ClearedMission.empty() || m_SaveSeen ||
+    const bool s_Playing = s_Level == static_cast<int>(ZLevelManager::EGameState::EGS_Playing);
+    bool s_Enter = m_JoinPending && (m_ClearedMission.empty() || m_SaveSeen ||
         (s_Level >= static_cast<int>(ZLevelManager::EGameState::EGS_Activating) && s_Level <= static_cast<int>(ZLevelManager::EGameState::EGS_Playing)));
 
-    if (s_Enter) {
-        m_JoinPending = false;
+    if (m_JoinPending && m_SaveSeen && !m_SaveLoading)
+        OnSaveLoaded(m_World.CurrentScene().scene);
 
-        if (!m_ClearedMission.empty() && m_ClearedMission == m_World.CurrentScene().scene) {
-            if (m_SaveSeen)
-                OnSaveLoaded(m_ClearedMission);
-            else
+    // A save: once 47 stands where it has him, which tells which of ours belongs to it.
+    if (s_Enter && m_SaveLoading) {
+        if (m_SaveLoadedAt < 0.0 && s_Playing)
+            m_SaveLoadedAt = s_Now;
+
+        s_Enter = m_SaveLoadedAt >= 0.0 && (FindCoopSave() || s_Now - m_SaveLoadedAt > 3.0);
+    }
+
+    if (s_Enter) {
+        if (!m_SaveLoading) {
+            m_LoadedSave.reset();
+
+            if (!m_ClearedMission.empty() && m_ClearedMission == m_World.CurrentScene().scene)
                 OnMissionRestarted(m_ClearedMission);
         }
+        else if (!m_LoadedSave) {
+            CoopLog::Info("save", "none of our saves belongs to the one loaded: the partner gets back what they had last");
+        }
 
+        m_JoinPending = m_SaveLoading = m_WasTogether = false;
         m_ClearedMission.clear();
     }
 
+    if (s_SaveMade.exchange(false))
+        WriteCoopSave();
+
     if (m_Session) {
-        if (s_Enter)
+        if (s_Enter) {
+            if (m_LoadedSave)
+                m_Session->RestoreSave(*m_LoadedSave);
+
             m_Session->OnLocalSceneLoaded();
+        }
+
+        m_WasTogether |= m_Session->Synced();
 
         auto& s_Policy = m_Session->Config().npcPolicy;
         s_Policy.localBubble = m_LocalBubbleSetting;
@@ -1943,6 +1980,7 @@ void HitmanCoop::OnFrameUpdate(const SGameUpdateEvent& p_UpdateEvent) {
     UpdateWaitForPartner(s_Now, m_FrameStatus);
     m_World.UpdateRestart(m_LevelState == static_cast<int>(ZLevelManager::EGameState::EGS_Playing), m_FrameStatus.synced);
     m_World.UpdateMissionSync(m_FrameStatus.synced);
+    m_World.UpdateKit(m_LevelState == static_cast<int>(ZLevelManager::EGameState::EGS_Playing));
 
     // What the world tells the partner itself (a body's clothes taken, an item dropped). Kept while
     // not synced (the partner loading in): taken then, a stripped body stayed dressed for them.
@@ -2150,6 +2188,30 @@ void HitmanCoop::RunTestChannel(double p_Now) {
             const bool s_Ok = m_World.GetLocalOutfit(s_Outfit);
             m_Test.Trace("myoutfit: " + std::string(s_Ok ? "" : "can't be read ") + s_Outfit.repositoryId + " charset " + std::to_string(s_Outfit.charset) +
                 " variation " + std::to_string(s_Outfit.variation));
+        }
+        else if (s_Verb == "kit") {
+            // kit: ours, traced; kit <outfit> <item>...: given to us, as the host gives it back.
+            coop::PlayerKit s_Kit;
+            const bool s_Ok = m_World.GetLocalKit(s_Kit);
+
+            if (std::istringstream s_In(s_Arg); s_In >> s_Kit.outfit.repositoryId) {
+                s_Kit.outfit.charset = s_Kit.outfit.variation = 0;
+                s_Kit.items.clear();
+                s_Kit.xf.pos.x += 1.f;
+
+                for (std::string s_Item; s_In >> s_Item;)
+                    s_Kit.items.push_back({ s_Item, 1 });
+
+                m_World.ApplyKit(s_Kit, true);
+            }
+            else {
+                std::string s_Text = "kit: " + std::string(s_Ok ? "" : "can't be read ") + s_Kit.outfit.repositoryId;
+
+                for (const auto& s_Item : s_Kit.items)
+                    s_Text += " " + s_Item.repositoryId + "x" + std::to_string(s_Item.count);
+
+                m_Test.Trace(s_Text);
+            }
         }
         else if (s_Verb == "mirror")
             m_World.SetMirror(s_Arg == "on");
@@ -2642,16 +2704,113 @@ DEFINE_PLUGIN_DETOUR(HitmanCoop, bool, OnLoadScene, ZEntitySceneContext* th, SSc
     return HookResult<bool>(HookAction::Continue());
 }
 
-// Only our game goes back: restarting the partner's took their outfit, items and progress.
 void HitmanCoop::OnSaveLoaded(const std::string& p_Scene) {
+    m_SaveLoading = true;
+    m_SaveLoadedAt = -1.0;
+    m_LoadedSave.reset();
+
     if (m_Session) {
         m_Session->OnLocalSaveLoaded(p_Scene);
-        CoopLog::Info("sync", "we loaded a save: the partner plays on");
+        CoopLog::Info("save", "we are loading a save");
     }
+}
+
+// Written a frame after the game's own save, to a new file each time: which of them is which is
+// found by where 47 stood (FindCoopSave), as the game's slots say nothing we could go by.
+void HitmanCoop::WriteCoopSave() {
+    namespace fs = std::filesystem;
+    auto s_Save = m_Session ? m_Session->MakeSave() : std::nullopt;
+
+    if (!s_Save)
+        return;
+
+    s_Save->savedAt = static_cast<uint64_t>(std::time(nullptr));
+    const fs::path s_Dir = fs::path(ModsFolder()) / "story-koop-saves";
+    const fs::path s_File = s_Dir / (std::to_string(s_Save->savedAt) + ".sav");
+    const fs::path s_Part = s_Dir / "new.tmp";
+    std::error_code s_Error;
+    fs::create_directories(s_Dir, s_Error);
+    const auto s_Data = s_Save->Write();
+    bool s_Ok = false;
+    {
+        std::ofstream s_Out(s_Part, std::ios::binary | std::ios::trunc);
+        s_Out.write(reinterpret_cast<const char*>(s_Data.data()), static_cast<std::streamsize>(s_Data.size()));
+        s_Out.close();
+        s_Ok = s_Out.good();
+    }
+
+    if (s_Ok)
+        fs::rename(s_Part, s_File, s_Error);
+
+    if (!s_Ok || s_Error) {
+        CoopLog::Info("save", "could not write " + s_File.string());
+        m_World.NotifyAs(SdkWorld::ToastKind::Warning, "Your partner's part of this save could not be written.");
+        return;
+    }
+
+    CoopLog::Info("save", std::format("saved for both: {} dead, {} bodies, {} items, {} events, partner {} ({} kinds of items)", s_Save->dead,
+        s_Save->world.bodies.size(), s_Save->world.items.size(), s_Save->world.events.size(),
+        s_Save->partner ? s_Save->partner->outfit.repositoryId : "not known", s_Save->partner ? s_Save->partner->items.size() : 0));
+
+    if (s_Save->partner)
+        m_World.Notify("Saved for both of you.");
+
+    // The oldest go once there are more than the game's own slots could ever point at.
+    constexpr size_t c_Keep = 300;
+    std::set<std::string> s_Names;
+
+    for (const auto& s_Entry : fs::directory_iterator(s_Dir, s_Error))
+        if (s_Entry.path().extension() == ".sav")
+            s_Names.insert(s_Entry.path().filename().string());
+
+    while (s_Names.size() > c_Keep) {
+        fs::remove(s_Dir / *s_Names.begin(), s_Error);
+        s_Names.erase(s_Names.begin());
+    }
+}
+
+bool HitmanCoop::FindCoopSave() {
+    namespace fs = std::filesystem;
+    coop::Transform s_At;
+    coop::OutfitDesc s_Outfit;
+
+    if (!m_World.GetLocalAvatar(s_At))
+        return false;
+
+    m_World.GetLocalOutfit(s_Outfit);
+    std::vector<coop::NpcState> s_Npcs;
+    m_World.ListNpcs(s_Npcs);
+    const auto s_Dead = static_cast<uint32_t>(std::ranges::count_if(s_Npcs, [](const auto& p_Npc) { return !p_Npc.Alive(); }));
+    std::vector<coop::CoopSave> s_Saves;
+    std::error_code s_Error;
+
+    for (const auto& s_Entry : fs::directory_iterator(fs::path(ModsFolder()) / "story-koop-saves", s_Error)) {
+        if (s_Entry.path().extension() != ".sav")
+            continue;
+
+        std::ifstream s_In(s_Entry.path(), std::ios::binary);
+        const std::vector<uint8_t> s_Data { std::istreambuf_iterator<char>(s_In), {} };
+
+        if (auto s_Save = coop::CoopSave::Read(s_Data))
+            s_Saves.push_back(std::move(*s_Save));
+    }
+
+    const int s_Found = coop::FindSave(s_Saves, m_World.CurrentScene().scene, s_At, s_Outfit.repositoryId, s_Dead);
+
+    if (s_Found < 0)
+        return false;
+
+    m_LoadedSave = std::move(s_Saves[static_cast<size_t>(s_Found)]);
+    CoopLog::Info("save", std::format("the save loaded is ours of {}, {:.2f} m apart, {} dead (now {}), partner {}", m_LoadedSave->savedAt,
+        coop::Distance(m_LoadedSave->host.pos, s_At.pos), m_LoadedSave->dead, s_Dead,
+        m_LoadedSave->partner ? m_LoadedSave->partner->outfit.repositoryId : "not known"));
+    return true;
 }
 
 void HitmanCoop::OnMissionRestarted(const std::string& p_Scene) {
     // The partner's mission restarts too, unless this restart is the one we made for them.
+    m_SaveLoading = false;
+
     if (m_World.TakeRestartForPartner()) {
         m_Test.Trace("restart: the one made for the partner");
         return;
@@ -3006,6 +3165,14 @@ DEFINE_PLUGIN_DETOUR(HitmanCoop, void, OnSetGameState, ZLevelManager* th, ZLevel
 
     m_LevelState = static_cast<int>(p_State);
     return HookResult<void>(HookAction::Continue());
+}
+
+DEFINE_PLUGIN_DETOUR(HitmanCoop, bool, OnQuickSave, ZSaveSlotManager* th, SSaveGameMetaData& p_Meta, TFnSaveStatusCallback* p_Callback,
+    TArrayRef<uint32_t> p_Resources) {
+    // On whichever thread the game saves: ours is written in the next frame.
+    s_SaveMade = true;
+    m_Test.Trace("save: the game saves");
+    return HookResult<bool>(HookAction::Continue());
 }
 
 DEFINE_PLUGIN_DETOUR(HitmanCoop, bool, OnTryOpenMenu, ZGameUIManagerEntity* th, EGameUIMenu p_Menu, bool p_Force) {

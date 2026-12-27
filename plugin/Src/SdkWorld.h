@@ -2,6 +2,7 @@
 
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -51,6 +52,10 @@ public:
     coop::SceneDesc CurrentScene() const override { return m_Scene; }
     bool GetLocalAvatar(coop::Transform& p_Out) const override;
     bool GetLocalOutfit(coop::OutfitDesc& p_Out) const override;
+    // The outfit, items and place the host keeps for us (coop::PlayerKit), and getting them back.
+    bool GetLocalKit(coop::PlayerKit& p_Out) const override;
+    void ApplyKit(const coop::PlayerKit& p_Kit, bool p_Place) override;
+    void UpdateKit(bool p_Playing);
     void ShowRemoteAvatar(const coop::Transform& p_Xf, const std::optional<coop::Transform>& p_AnimatedRoot = {}) override;
     void HideRemoteAvatar() override;
     void SetRemoteOutfit(const coop::OutfitDesc& p_Outfit) override;
@@ -93,6 +98,9 @@ public:
     bool m_Together = false;
     double m_TogetherChangedAt = -100.0;
     double m_RestartAskedAt = -1.0;
+    std::map<std::string, int> CarriedItems() const;
+    std::optional<std::pair<coop::PlayerKit, bool>> m_PendingKit;
+    double m_KitReadyAt = -1.0; // the items asked for have streamed in by then
     void ShowNpcPose(uint64_t p_Id, const coop::Pose& p_Pose) override;
     void ClearNpcPose(uint64_t p_Id) override;
     void WatchNpcPoses(const std::vector<uint64_t>& p_Ids) override;
@@ -1144,7 +1152,7 @@ private:
     std::vector<MarkState> m_Marks;
     float m_ViewWidth = 0.f;
     float m_ViewHeight = 0.f;
-    bool m_PauseTogether = true;
+    bool m_PauseTogether = false;
     bool m_PartnerWantsPause = false;
     std::deque<ChatLine> m_Chat; // under m_ToastMutex
 

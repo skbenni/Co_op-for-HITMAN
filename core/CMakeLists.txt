@@ -10,6 +10,7 @@ endif ()
 
 add_library(coop_core STATIC
         src/Connection.cpp
+        src/CoopSave.cpp
         src/GameEvents.cpp
         src/Interpolation.cpp
         src/Protocol.cpp
@@ -82,6 +83,7 @@ if (COOP_BUILD_TESTS)
             tests/TestCore.cpp
             tests/TestGameEvents.cpp
             tests/TestMissionQueue.cpp
+            tests/TestCoopSave.cpp
             tests/TestSession.cpp
             tests/TestVictimPair.cpp
     )

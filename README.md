@@ -8,14 +8,14 @@ HITMAN World of Assassination zu zweit spielen, mit Schwerpunkt auf Story-Missio
 > nicht dort. Wer die offizielle Mod möchte, bekommt sie im verlinkten Projekt.
 > Ein Fanprojekt, nicht von IO Interactive.
 
-**[Download 0.15.0-story4](../../releases/tag/v0.15.0-story4)** für Windows, Steam oder Epic, Spielversion 3.300.1.
+**[Download 0.15.0-story5](../../releases/tag/v0.15.0-story5)** für Windows, Steam oder Epic, Spielversion 3.300.1.
 Beide Spieler brauchen genau dieselbe Version.
 
 ## Teststand
 
-story3 lief im echten Spiel zu zweit in Paris. Dabei fiel auf: Lud einer einen Spielstand, wurde die
-Mission des anderen neu gestartet, und Kleidung und Fortschritt waren weg. story4 behebt das. Kern-,
-Plugin- und Netzwerktests bestehen, **im echten Spiel ist diese Korrektur noch nicht getestet.**
+story5 lief mit einem Test-Bot als zweitem Spieler im echten Spiel (Paris und Trainingsgelände):
+speichern, laden, neu starten, Menüs, Kills, Kleidung und Gegenstände. **Mit zwei echten Spielern ist
+diese Version noch nicht getestet**, eine ganze Mission bis zum Ende auch nicht.
 Sichert eure Spielstände.
 
 ## Installieren
@@ -38,9 +38,16 @@ Grundlage: [Fork von Aaron3219](https://github.com/Aaron3219/hitman-coop), Commi
 - Entfernen von Gegenständen und Markierungen an Wänden auf 3.300.1, aus der Beta 0.16.0 des Originals.
 - Ein Neustart für den Partner wartet, bis das sicher ist, aus dem
   [Fork von axrzw](https://github.com/axrzw/hitman-coop) (`c95d827`).
-- Lädt einer einen Spielstand, spielt der andere mit seinem Fortschritt weiter. Wer geladen hat, bekommt
+- **Der Host speichert für beide.** Zu jedem Spielstand des Hosts (von Hand und automatisch) merkt sich die
+  Mod Kleidung, Gegenstände und Ort des Partners, wer tot ist, Leichen und Missionsfortschritt. Lädt der
+  Host ihn, sind beide wieder auf diesem Stand. Die Dateien liegen beim Host in `Retail\mods\story-koop-saves`.
+  Spielstände von vor story5 haben den Teil des Partners nicht.
+- Fliegt der Partner raus und kommt zurück, bekommt er Kleidung, Gegenstände und Ort wieder.
+- Das Menü des einen hält das Spiel des anderen nicht mehr an (in den Einstellungen umschaltbar).
+- Nur der Neustart des Hosts startet beide neu.
+- Der Hänger nach dem Laden ist kürzer, und die Maus bleibt nicht mehr in einer Bildschirmhälfte hängen.
+- Lädt der Partner selbst einen Spielstand, spielt der Host weiter. Wer geladen hat, bekommt
   danach mitgeteilt, wer beim anderen tot oder bewusstlos ist und welche Missionsobjekte da sind.
-  „Mission neu starten" startet weiterhin beide neu.
 - Auto-Update auf das Original ist aus. Name und Hinweise geändert.
 
 ## Bauen
