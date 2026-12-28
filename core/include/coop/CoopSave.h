@@ -39,4 +39,8 @@ struct CoopSave {
 // The save a loaded game belongs to: the closest, the newest of those as close. -1 for none.
 int FindSave(const std::vector<CoopSave>& p_Saves, const std::string& p_Scene, const Transform& p_Host, const std::string& p_Outfit, uint32_t p_Dead);
 
+// Where 47 steps out of the closet, or the crate or bin (p_Crate), that p_Place is inside of.
+// p_Hideout is the game's own m_rClosetTransform. Nothing if he isn't in this one.
+std::optional<Transform> OutOfHideout(const Transform& p_Place, const Transform& p_Hideout, bool p_Crate);
+
 } // namespace coop

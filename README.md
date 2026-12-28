@@ -5,11 +5,11 @@
 **Play the HITMAN World of Assassination story missions with a friend.**
 
 [![Game version](https://img.shields.io/badge/HITMAN-3.300.1%20(latest)-c8102e)](#installation)
-[![Release](https://img.shields.io/badge/release-0.15.0--hm3-4fb3ff)](../../releases)
+[![Release](https://img.shields.io/badge/release-0.15.0--hm4-4fb3ff)](../../releases)
 [![Platform](https://img.shields.io/badge/Windows-Steam%20%7C%20Epic-555)](#installation)
 [![License](https://img.shields.io/badge/license-GPL--3.0%20with%20additional%20terms-555)](LICENSE)
 
-**[Download](../../releases/tag/v0.15.0-hm3)** | [Installation](#installation) | [What we added](#what-we-added) | [Extra missions](#extra-missions)
+**[Download](../../releases/tag/v0.15.0-hm4)** | [Installation](#installation) | [What we added](#what-we-added) | [Extra missions](#extra-missions)
 
 <img src="docs/media/hero.jpg" alt="Two Agent 47s on a street in Budapest, with the partner's name tag, status line and radar" width="100%">
 
@@ -100,7 +100,7 @@ The original's 0.16.0 beta also improves Sniper Assassin and Freelancer. Those c
 | Getting a custom mission from the host, including the restart and coming back | |
 
 **Known problems:** a moved body can lie up to about 1 m off, and the mod sends some unneeded door messages.
-After the host loads a save, the partner gets their things back once the intro is over. We have not checked yet that they can draw a big weapon they got back this way.
+After the host loads a save, the partner gets their things back once the intro is over. If they were hiding when you saved, they come back in front of the hideout.
 Please back up your saves before you play.
 
 ## Installation
@@ -109,7 +109,7 @@ You need Windows, the Steam or Epic version of the game, and game version 3.300.
 **Both players need exactly the same mod version.**
 
 1. Close HITMAN and remove other co-op mods.
-2. Download the ZIP from the [release page](../../releases/tag/v0.15.0-hm3) and unpack it.
+2. Download the ZIP from the [release page](../../releases/tag/v0.15.0-hm4) and unpack it.
 3. Copy the **contents** of the `Retail` folder into `...\HITMAN 3\Retail`.
    If there is already a `mods.ini`, keep it and only add the line `[HitmanCoop]`.
 

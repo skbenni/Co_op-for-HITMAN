@@ -426,6 +426,8 @@ public:
         void* native = nullptr;
     };
     std::unordered_map<uint64_t, BodyContainer> m_BodyContainers;
+    std::vector<ZEntityRef> m_Closets;
+    std::optional<coop::Transform> OutOfCloset(const coop::Transform& p_Xf) const;
     void CollectStoredBodies(coop::BodyUpdates& p_Out);
     void CollectWorldBody(Body& p_Body, void* p_Animator, const coop::BodyChange& p_Change, coop::BodyUpdates& p_Out);
     void PresentBodyPose(Body& p_Body, void* p_Animator, const coop::Transform* p_Attachment, const coop::Pose& p_Pose,
@@ -729,6 +731,8 @@ public:
     std::unordered_map<std::string, uint64_t> m_PeerQuestItems;
     bool m_QuestInventoryScanned = false;
     bool LoadItemRepository();
+    const TArray<SDynamicObjectKeyValuePair>* ItemProperties(const ZRepositoryID& p_Id) const;
+    bool IsLargeItem(const ZRepositoryID& p_Id) const;
     bool IsQuestItem(const ZRepositoryID& p_Id) const;
     void RecordQuestPickup(std::string p_Id, uint64_t p_Spawner);
     uint64_t FindQuestSpawner(const ZRepositoryID& p_Id, uint64_t p_Key) const;

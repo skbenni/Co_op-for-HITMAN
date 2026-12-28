@@ -344,6 +344,7 @@ void SdkWorld::LetGoOfScene() {
     m_BodyDisposals.clear();
     m_DisabledBodies.clear();
     m_BodyContainers.clear();
+    m_Closets.clear();
     m_PendingBodies.clear();
     m_ItemSpawners.clear();
     m_SpawnerPickups.clear();
@@ -4155,22 +4156,31 @@ bool SdkWorld::LoadItemRepository() {
     return m_ItemRepository.GetResourceInfo().status == RESOURCE_STATUS_VALID && m_ItemRepository.GetResourceData();
 }
 
-bool SdkWorld::IsQuestItem(const ZRepositoryID& p_Id) const {
-    if (p_Id == ZRepositoryID(ZString(std::string_view(MissionGraph::c_IngramPhoto))))
-        return true;
-
+const TArray<SDynamicObjectKeyValuePair>* SdkWorld::ItemProperties(const ZRepositoryID& p_Id) const {
     using Repository = THashMap<ZRepositoryID, ZDynamicObject, TDefaultHashMapPolicy<ZRepositoryID>>;
     const auto* s_Repository = static_cast<const Repository*>(m_ItemRepository.GetResourceData());
 
     if (!s_Repository)
-        return false;
+        return nullptr;
 
     const auto s_It = s_Repository->find(p_Id);
+    return s_It == s_Repository->end() ? nullptr : s_It->second.As<TArray<SDynamicObjectKeyValuePair>>();
+}
 
-    if (s_It == s_Repository->end())
-        return false;
+// One 47 carries in his hands or on his back, not in a pocket.
+bool SdkWorld::IsLargeItem(const ZRepositoryID& p_Id) const {
+    const auto* s_Properties = ItemProperties(p_Id);
+    return s_Properties && std::ranges::any_of(*s_Properties, [](const auto& p_Property) {
+        const auto* s_Value = p_Property.value.template As<ZString>();
+        return s_Value && p_Property.sKey == "ItemSize" && *s_Value == "ITEMSIZE_LARGE";
+    });
+}
 
-    const auto* s_Properties = s_It->second.As<TArray<SDynamicObjectKeyValuePair>>();
+bool SdkWorld::IsQuestItem(const ZRepositoryID& p_Id) const {
+    if (p_Id == ZRepositoryID(ZString(std::string_view(MissionGraph::c_IngramPhoto))))
+        return true;
+
+    const auto* s_Properties = ItemProperties(p_Id);
 
     if (!s_Properties)
         return false;
@@ -7983,6 +7993,7 @@ void SdkWorld::FindDoors() {
         { s_Type("ZIntroCutHandler"), WorldScript::Source::LocalPresentation, "local intro sequence" },
         { s_Type("ZClosetEntity"), WorldScript::Source::LocalPresentation, "local closet animation" },
     };
+    const STypeID* s_Closet = s_Type("ZClosetEntity");
     const STypeID* s_Sequence = s_Type("ZSequenceEntity");
     const STypeID* s_Director = s_Type("ZSequenceDirectorEntity");
     const STypeID* s_TrackGroup = s_Type("ZEntityGroup");
@@ -8127,6 +8138,7 @@ void SdkWorld::FindDoors() {
     m_Presence.clear();
     m_Footprints = {};
     m_BodyContainers.clear();
+    m_Closets.clear();
 
     if (Globals::HM5ActionManager) {
         const auto s_Place = [](const ZEntityRef& p_Ref, WorldScript::Watched& p_Out) {
@@ -8260,6 +8272,9 @@ void SdkWorld::FindDoors() {
         }
         if (s_Query(p_Ref, s_Single) || s_Query(p_Ref, s_Double))
             m_Doors[p_Key] = { p_Ref, false, false };
+
+        if (s_Query(p_Ref, s_Closet))
+            m_Closets.push_back(p_Ref);
 
         if (void* s_Native = s_Query(p_Ref, s_BodyContainer);
             s_Native && s_Native == p_Ref.GetEntity() && s_Containers.insert(s_Native).second)
@@ -10326,11 +10341,16 @@ void SdkWorld::UpdateKit(bool p_Playing) {
 
         for (const auto& s_Item : s_Kit.items) {
             const auto s_Mine = s_Have.find(s_Item.repositoryId);
+            const ZRepositoryID s_Id { ZString(s_Item.repositoryId) };
+            // As the loadout, so 47 owns it: a support item is only listed, a weapon can't be drawn.
+            // A large one as a carried item: the one in his hands goes on his back, else it is dropped.
+            using Type = ZCharacterSubcontrollerInventory::ECreateItemType;
+            const bool s_Large = IsLargeItem(s_Id);
+            const auto s_Type = s_Large ? Type::ECIT_CarriedItem : Type::ECIT_ContractItem;
 
             for (int i = s_Mine == s_Have.end() ? 0 : s_Mine->second; i < s_Item.count; ++i) {
-                const bool s_Made = RequestQuestItem(s_Inventory, ZRepositoryID(ZString(s_Item.repositoryId)), {}, {},
-                    ZCharacterSubcontrollerInventory::ECreateItemType::ECIT_SupportItem);
-                s_Text += (s_Made ? " +" : " no ") + s_Item.repositoryId;
+                const bool s_Made = RequestQuestItem(s_Inventory, s_Id, {}, {}, s_Type);
+                s_Text += (s_Made ? s_Large ? " +large " : " +" : " no ") + s_Item.repositoryId;
             }
         }
     }
@@ -10339,11 +10359,13 @@ void SdkWorld::UpdateKit(bool p_Playing) {
     }
 
     if (auto* s_Spatial = s_Place ? s_Player.m_entityRef.QueryInterface<ZSpatialEntity>() : nullptr) {
-        s_Spatial->SetObjectToWorldMatrixFromEditor(ToMatrix(s_Kit.xf));
-        s_Text += " put back where we were";
+        // Hidden when the host saved: put back inside he isn't hiding, and nothing lets him out.
+        const auto s_Out = OutOfCloset(s_Kit.xf);
+        s_Spatial->SetObjectToWorldMatrixFromEditor(ToMatrix(s_Out.value_or(s_Kit.xf)));
+        s_Text += s_Out ? " put back in front of where we hid" : " put back where we were";
     }
 
-    BlackBox::Note("kit", "%s", s_Text.substr(0, 400).c_str());
+    BlackBox::Note("kit", "%s", s_Text.substr(0, 600).c_str());
 
     if (m_Trace)
         m_Trace(s_Text);
@@ -12053,6 +12075,23 @@ std::string ProbeValue(const ZEntityRef& p_Ref, const SPropertyData& p_Property,
     }
     return "";
 }
+}
+
+// Where 47 steps out of the closet, crate or bin p_Xf is inside of, if it is in one.
+std::optional<coop::Transform> SdkWorld::OutOfCloset(const coop::Transform& p_Xf) const {
+    for (const auto& s_Closet : m_Closets) {
+        const auto* s_Type = reinterpret_cast<const ICloset_EClosetType*>(PropertyAddress(s_Closet, "m_eClosetType"));
+        auto* s_Spatial = ReadScriptEntity(s_Closet, "m_rClosetTransform").QueryInterface<ZSpatialEntity>();
+
+        // shortcut: the game's third kind (Cake) isn't measured, 47 is put back inside it; measure one when it turns up
+        if (!s_Type || !s_Spatial || *s_Type == ICloset_EClosetType::eTypeClosetCake)
+            continue;
+
+        if (const auto s_Out = coop::OutOfHideout(p_Xf, ToTransform(s_Spatial->GetObjectToWorldMatrix()), *s_Type == ICloset_EClosetType::eTypeClosetDumpster))
+            return s_Out;
+    }
+
+    return std::nullopt;
 }
 
 std::string SdkWorld::ProbeTest(const std::string& p_Arg) {

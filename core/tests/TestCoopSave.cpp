@@ -72,3 +72,16 @@ TEST(CoopSave_WhatHappenedLaterCounts) {
     CHECK(s_World.bodies.size() == 1 && s_World.bodies[0].change.container == 9);
     CHECK(s_World.events.size() == 3 && s_World.events[1].json == "4");
 }
+
+// Measured in Marrakesh: 47 in a closet and in a crate, and where the game lets him out.
+TEST(CoopSave_HiddenPartnerComesBackInFrontOfTheHideout) {
+    const Transform s_Closet { { 146.67f, -41.37f, -0.80f }, { 0.f, 0.f, 1.f, 0.f } };
+    auto s_Out = OutOfHideout({ { 146.637f, -41.4546f, -0.7126f }, {} }, s_Closet, false);
+    CHECK(s_Out && Distance(s_Out->pos, { 146.661f, -40.3067f, -0.7689f }) < 0.1f);
+    CHECK(!OutOfHideout(*s_Out, s_Closet, false));
+
+    const Transform s_Crate { { 151.15f, 2.41f, -1.21f }, { 0.f, 0.f, 0.8995f, 0.4369f } };
+    s_Out = OutOfHideout({ { 151.650f, 3.300f, -0.792f }, {} }, s_Crate, true);
+    CHECK(s_Out && Distance(s_Out->pos, { 151.400f, 2.429f, -0.800f }) < 0.1f);
+    CHECK(!OutOfHideout(*s_Out, s_Crate, true));
+}

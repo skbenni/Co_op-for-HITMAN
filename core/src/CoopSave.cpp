@@ -161,4 +161,17 @@ int FindSave(const std::vector<CoopSave>& p_Saves, const std::string& p_Scene, c
     return s_Best;
 }
 
+std::optional<Transform> OutOfHideout(const Transform& p_Place, const Transform& p_Hideout, bool p_Crate) {
+    // Measured in Marrakesh, in the hideout's own space, the same for each of a kind: a closet's
+    // place is the one inside, a crate's is where 47 climbs in.
+    const Vec3 s_Inside = p_Crate ? Vec3 { 0.53f, -1.14f, 0.42f } : Vec3 {};
+    const Vec3 s_Outside = p_Crate ? Vec3 { -0.14f, -0.20f, 0.41f } : Vec3 { 0.f, -1.06f, 0.f };
+
+    // He shifts a little in there as he peeks; outside is over a metre away.
+    if (Distance(p_Place.pos, p_Hideout.pos + Rotate(p_Hideout.rot, s_Inside)) > 0.7f)
+        return std::nullopt;
+
+    return Transform { p_Hideout.pos + Rotate(p_Hideout.rot, s_Outside), p_Hideout.rot };
+}
+
 } // namespace coop
