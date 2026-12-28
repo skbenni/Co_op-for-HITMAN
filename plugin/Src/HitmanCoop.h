@@ -438,7 +438,11 @@ private:
     // Updating by itself (see Updater). What's new in the version just updated to is shown for a
     // while from the first frame drawn, and in About.
     Updater m_Updater;
-    bool m_AutoUpdate = false; // the original's releases would replace this changed build
+    bool m_AutoUpdate = true;
+    double m_UpdateCheckAt = 0.0;    // the next look for a new version
+    double m_UpdateRestartAt = -1.0; // counting down to the restart into the new version
+    void UpdateSelf(double p_Now);
+    static bool RestartGame();
     std::string m_UpdateUrl;
     Updater::State m_UpdateTold = Updater::State::Idle;
     std::string m_WhatsNew;

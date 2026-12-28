@@ -5,11 +5,11 @@
 **Play the HITMAN World of Assassination story missions with a friend.**
 
 [![Game version](https://img.shields.io/badge/HITMAN-3.300.1%20(latest)-c8102e)](#installation)
-[![Release](https://img.shields.io/badge/release-0.15.0--hm4-4fb3ff)](../../releases)
+[![Release](https://img.shields.io/badge/release-0.15.0--hm5-4fb3ff)](../../releases)
 [![Platform](https://img.shields.io/badge/Windows-Steam%20%7C%20Epic-555)](#installation)
 [![License](https://img.shields.io/badge/license-GPL--3.0%20with%20additional%20terms-555)](LICENSE)
 
-**[Download](../../releases/tag/v0.15.0-hm4)** | [Installation](#installation) | [What we added](#what-we-added) | [Extra missions](#extra-missions)
+**[Download](../../releases/tag/v0.15.0-hm5)** | [Installation](#installation) | [What we added](#what-we-added) | [Extra missions](#extra-missions)
 
 <img src="docs/media/hero.jpg" alt="Two Agent 47s on a street in Budapest, with the partner's name tag, status line and radar" width="100%">
 
@@ -80,7 +80,7 @@ Also changed:
 - It works in the custom missions of [Traditions of the Trade](#extra-missions).
 - Taking items and placing marks on walls work on game 3.300.1. This fix comes from the original's 0.16.0 beta.
 - A restart waits until it is safe for the partner. This comes from [axrzw's fork](https://github.com/axrzw/hitman-coop) (`c95d827`).
-- Automatic updates to the original mod are off by default.
+- **It updates itself.** When a new version is out, the mod downloads it, checks its signature and restarts HITMAN without asking. It only restarts from the main menu, never during a mission or co-op. On Epic, the update is used the next time you start the game. You can turn this off under F2 > About.
 
 ### What the original already brought
 
@@ -109,7 +109,7 @@ You need Windows, the Steam or Epic version of the game, and game version 3.300.
 **Both players need exactly the same mod version.**
 
 1. Close HITMAN and remove other co-op mods.
-2. Download the ZIP from the [release page](../../releases/tag/v0.15.0-hm4) and unpack it.
+2. Download the ZIP from the [release page](../../releases/tag/v0.15.0-hm5) and unpack it.
 3. Copy the **contents** of the `Retail` folder into `...\HITMAN 3\Retail`.
    If there is already a `mods.ini`, keep it and only add the line `[HitmanCoop]`.
 

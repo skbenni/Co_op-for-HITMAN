@@ -1,0 +1,8 @@
+version 0.15.0-hm5
+base https://github.com/skbenni/Co_op-for-HITMAN/releases/download/v0.15.0-hm5/
+file mods/HitmanCoop.dll 3311616 5b0b1bb59467584f4f0482ce7ed2c282fce331d4a505a9c67d5126b51b184470
+file mods/HitmanCoop.sym 538266 5d9e6b9e427d6b6593f6c5e56943c1e51984b7f0282073c00ed34eb5a2533885
+notes
+- The mod now updates itself and restarts HITMAN from the main menu.
+- After the host loads a save, your partner's weapons work again.
+- A partner who was hiding when you saved comes back in front of the hideout.

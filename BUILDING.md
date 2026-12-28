@@ -73,38 +73,27 @@ Version strings: `core/include/coop/Session.h` (modVersion), `plugin/Src/CoopTex
 The network protocol is `kProtocolVersion` in `core/include/coop/Protocol.h`: raise it whenever a
 message changes, so mismatched versions refuse each other with a clear message.
 
-## Releasing
+## Releasing HM Co-op
 
-A release has the setup, the zip, the Linux tarball and the two update manifests
-(`update.txt`, `update-3.280.txt`), labelled, with the checksums in the notes. All of
-`_dist/update-<version>/` (the manifests, the 3.290 game files, and `game-3.280/` with the 3.280
-ones) also goes on the repo's `updates` branch, one commit replacing the last, with the branch's
-own README saying it's not for players. The mod reads its manifest from that branch first
-(GitHub's raw file server) and from the latest release only if that fails: on a player's
-connection Windows couldn't reach the server GitHub sends release downloads to.
+1. Raise `c_ModVersion` in `plugin/Src/CoopText.h` (`0.15.0-hm5`, `0.15.0-hm6`, ...) and build.
+2. `tools/make-update.ps1 -Files <folder with HitmanCoop.dll and .sym> -Notes <text file>` writes
+   and signs `update/update.txt`. Players see the notes after the update.
+3. Publish the GitHub release `v<version>` with the ZIP and those same `HitmanCoop.dll` and `HitmanCoop.sym`.
+4. Only then push `update/` to `main`. That is what tells installed mods about the new version.
 
-```powershell
-# in a fresh folder: the files of _dist/update-<version>/ (game-3.280/ included), plus that README
-git init -b updates; git add -A; git commit -m "Update files for HITMAN Co-op <version>"
-git push --force https://github.com/JordanRodrigues021/hitman-coop.git updates
-```
-
-Push the branch before publishing the release, and wait until
-`https://raw.githubusercontent.com/JordanRodrigues021/hitman-coop/updates/HitmanCoop.dll` serves
-the new file (its cache keeps the old one up to 5 minutes). Installed mods read their manifest when
-the game starts, download the files that differ, and use them from the next start (see
-`plugin/Src/Updater.h`). Every release must have both manifests, or players stop getting updates.
-Set `update_url = <url of a manifest>` under `[general]` in `HitmanCoop.ini` to try an update from
+Installed mods read `update/update.txt` from `main` when the game starts and every half hour, download
+the files that differ, check their size and SHA-256, and restart the game from the menu (see
+`plugin/Src/Updater.h` and `HitmanCoop::UpdateSelf`). GitHub's cache can keep the old file for about
+5 minutes. Set `update_url = <url>` under `[general]` in `hitmancoop.ini` to try an update from
 somewhere else; plain http is allowed only to 127.0.0.1.
 
 ### Signed updates
 
-Since 0.13.95 the mod takes an `update.txt` only with a matching `update.txt.sig` next to it (an
-ECDSA P-256 signature with the key in `.signing/update-key.blob`, made once by
-`tools/update-key.ps1 -Create`; the public half is `plugin/Src/UpdateKey.h`). `tools/package.ps1`
-signs both manifests; the `.sig` files go on the `updates` branch and the release with them.
-`.signing/` never leaves the release PC: keep a backup of it somewhere safe, because without it no
-released mod can be updated any more. Test servers on `http://127.0.0.1` are let through unsigned.
+The mod takes an `update.txt` only with a matching `update.txt.sig` next to it (an ECDSA P-256
+signature with the key made once by `tools/update-key.ps1 -Create`; the public half is
+`plugin/Src/UpdateKey.h`). The key is in `.hm-co-op\update-key.blob` in the release PC's user folder,
+outside the repo, and never leaves it: keep a backup somewhere safe, because without it no released
+mod can be updated any more. Test servers on `http://127.0.0.1` are let through unsigned.
 
 ### Signing the downloads (antivirus, SmartScreen, Chrome)
 

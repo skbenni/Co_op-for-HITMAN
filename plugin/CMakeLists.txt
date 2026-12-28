@@ -91,6 +91,8 @@ if (COOP_BUILD_TESTS)
             tests/TestActorMotion.cpp
             tests/TestWoundedFlag.cpp
             tests/TestLocalPairGates.cpp
+            tests/TestUpdater.cpp
+            Src/Updater.cpp
             Src/WorldScript.cpp
             Src/BlackBox.cpp
             Src/CrashGuards.cpp

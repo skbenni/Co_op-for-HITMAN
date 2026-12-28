@@ -2,18 +2,17 @@
 # update.txt is signed with it (plugin/Src/UpdateKey.h has the public half), so nobody who gets at
 # the GitHub repo or its file server can push files into players' games.
 #
-#   tools\update-key.ps1 -Create         makes the key (once) in .signing\ and prints UpdateKey.h
-#   tools\update-key.ps1 -Sign <file>    writes <file>.sig (used by tools\package.ps1)
+#   tools\update-key.ps1 -Create         makes the key (once) in .hm-co-op\ in your user folder and prints UpdateKey.h
+#   tools\update-key.ps1 -Sign <file>    writes <file>.sig (used by tools\make-update.ps1)
 #   tools\update-key.ps1 -Verify <file>  checks <file>.sig
 #
-# .signing\ never leaves this PC (tools\sync-github.ps1 skips it). Keep a backup of it somewhere
+# The key is outside the repo and never leaves this PC. Keep a backup of it somewhere
 # safe: without the key, released mods can't update themselves any more.
 param([switch]$Create, [string]$Sign = "", [string]$Verify = "")
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Core
-$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$KeyFile = Join-Path $Root ".signing\update-key.blob"
+$KeyFile = Join-Path $HOME ".hm-co-op\update-key.blob"
 
 function Get-Key {
     if (-not (Test-Path $KeyFile)) { throw "No signing key at $KeyFile (tools\update-key.ps1 -Create makes one; restore it from your backup if you had one)." }

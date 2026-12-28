@@ -318,7 +318,13 @@ int Updater::CompareVersions(const std::string& p_A, const std::string& p_B) {
             return a < b ? -1 : 1;
     }
 
-    return 0;
+    // This changed version counts on by itself: 0.15.0-hm9, 0.15.0-hm10.
+    const auto s_Own = [](const std::string& p_Version) {
+        const size_t s_At = p_Version.find("-hm");
+        return s_At == std::string::npos ? 0 : std::atoi(p_Version.c_str() + s_At + 3);
+    };
+    const int a = s_Own(p_A), b = s_Own(p_B);
+    return a < b ? -1 : a > b;
 }
 
 bool Updater::Parse(const std::string& p_Text, Manifest& p_Out) {
@@ -405,8 +411,11 @@ bool Updater::TakeWhatsNew(const std::string& p_GameDir, const std::string& p_Ve
 
 void Updater::Start(const std::string& p_GameDir, const std::string& p_Version, const std::string& p_ManifestUrl, const std::string& p_FallbackUrl,
     bool p_Reinstall) {
-    if (m_Thread.joinable())
+    if (const State s_State = Get().state; s_State == State::Checking || s_State == State::Staged)
         return;
+
+    if (m_Thread.joinable())
+        m_Thread.join();
 
     Set(State::Checking);
     m_Thread = std::thread(&Updater::Run, this, p_GameDir, p_Version, p_ManifestUrl, p_FallbackUrl, p_Reinstall);

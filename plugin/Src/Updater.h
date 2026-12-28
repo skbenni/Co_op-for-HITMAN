@@ -6,12 +6,12 @@
 #include <thread>
 #include <vector>
 
-// Keeps HITMAN Co-op up to date by itself. At game start it reads update.txt from the latest
-// GitHub release (the version, each file with its size and SHA-256, and what's new), downloads the
+// Keeps HM Co-op up to date by itself. At game start and every half hour it reads update.txt from
+// the project's GitHub repo (the version, each file with its size and SHA-256, and what's new), downloads the
 // files that differ from the installed ones and checks them, then swaps them in: a DLL the game has
 // loaded can be renamed but not overwritten, so the old one becomes <name>.hcold and the new one
-// takes its place. The game loads the new version the next time it starts, when the old files are
-// deleted and the player is told what's new.
+// takes its place. The game loads the new version the next time it starts (the mod restarts it in the
+// menu), when the old files are deleted and the player is told what's new.
 class Updater {
 public:
     enum class State { Idle, Checking, UpToDate, Staged, Failed };
@@ -44,7 +44,8 @@ public:
     // After an update: what's new in the version now running, once (then forgotten).
     static bool TakeWhatsNew(const std::string& p_GameDir, const std::string& p_Version, std::string& p_Notes);
 
-    // Checks for a newer version than p_Version in the background, and stages it. update.txt from
+    // Checks for a newer version than p_Version in the background, and stages it. Nothing while a
+    // check runs or an update waits for the restart. update.txt from
     // p_ManifestUrl, else from p_FallbackUrl.
     // p_Reinstall: the same version too, when its files differ (the build for another game
     // version is installed: the right one has the same version number).
@@ -55,7 +56,7 @@ public:
     // update.txt: "version <v>", "base <url>", "file <path> <size> <sha256>", then "notes" and the
     // lines of the changelog. False if it isn't one.
     static bool Parse(const std::string& p_Text, Manifest& p_Out);
-    // -1, 0 or 1 as a is older than, the same as, or newer than b ("0.13.0" against "0.12.2").
+    // -1, 0 or 1 as a is older than, the same as, or newer than b ("0.13.0" against "0.12.2", "0.15.0-hm10" against "0.15.0-hm9").
     static int CompareVersions(const std::string& p_A, const std::string& p_B);
     static std::string Sha256(const std::string& p_Data);
     // p_Text signed with the update key (UpdateKey.h): an ECDSA P-256 signature over its SHA-256,

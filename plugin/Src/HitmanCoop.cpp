@@ -710,7 +710,7 @@ void HitmanCoop::LoadSettings() {
     if (m_LocalBubble > 7.99f && m_LocalBubble < 8.01f)
         m_LocalBubble = 25.f;
 
-    m_AutoUpdate = GetSettingBool("general", "update_to_original", false);
+    m_AutoUpdate = GetSettingBool("general", "auto_update", true);
     m_AnyGameVersion = GetSettingBool("general", "any_game_version", false);
 
     // How much the log says (Log.h): info, or debug/trace ("verbose") for chasing a bug.
@@ -720,12 +720,11 @@ void HitmanCoop::LoadSettings() {
     m_LogAddresses = GetSettingBool("log", "show_addresses", false);
     CoopLog::SetLevel(static_cast<coop::LogLevel>(m_LogLevel));
     CoopLog::SetShowAddresses(m_LogAddresses);
-    // Only to test an update from another place. Normally the repo's updates branch (GitHub's raw
-    // file server), then the latest release: on a player's connection one of the addresses of the
-    // file server GitHub sends release downloads to never answered, and Windows' HTTP always took it.
+    // Only to test an update from another place. Normally the repo's update folder, which names the
+    // release its files are in.
     // The separate builds (for older game versions) have their own update file, so they never
     // update themselves to the build for another game version.
-    m_UpdateUrl = GetSetting("general", "update_url", "https://raw.githubusercontent.com/JordanRodrigues021/hitman-coop/updates/" + UpdateFileFor(m_GameVersion))
+    m_UpdateUrl = GetSetting("general", "update_url", "https://raw.githubusercontent.com/skbenni/Co_op-for-HITMAN/main/update/" + UpdateFileFor(m_GameVersion))
                       .c_str();
     m_ShowToasts = GetSettingBool("general", "show_notifications", true);
     m_ShowHud = GetSettingBool("general", "show_hud", true);
@@ -897,7 +896,7 @@ void HitmanCoop::SaveSettings() {
         SetSetting("steam", "played_with", s_List);
     }
     SetSettingBool("partner", "instinct_toggle", m_World.m_InstinctToggle);
-    SetSettingBool("general", "update_to_original", m_AutoUpdate);
+    SetSettingBool("general", "auto_update", m_AutoUpdate);
     {
         char s_Level[16];
         strncpy_s(s_Level, ToLowerCopy(coop::LogLevelName(static_cast<coop::LogLevel>(m_LogLevel))).c_str(), _TRUNCATE);
@@ -1729,20 +1728,9 @@ void HitmanCoop::OnFrameUpdate(const SGameUpdateEvent& p_UpdateEvent) {
             AppendLog(std::string("update: now ") + c_ModVersion);
             m_Test.Trace(std::string("update: now ") + c_ModVersion + ", what's new: " + s_Notes.substr(0, 200));
         }
-
-        if (m_AutoUpdate)
-        {
-            // The build for another game version installed: the right one (same version number,
-            // other files) comes in with the next start.
-            const bool s_Reinstall = !m_WrongGame.empty();
-
-            if (s_Reinstall)
-                CoopLog::Info("update", "the build for another game version is installed: getting the one for " + m_GameVersion);
-
-            m_Updater.Start(s_Game, c_ModVersion, m_UpdateUrl,
-                "https://github.com/JordanRodrigues021/hitman-coop/releases/latest/download/" + UpdateFileFor(m_GameVersion), s_Reinstall);
-        }
     }
+
+    UpdateSelf(s_Now);
 
     // An update found and downloaded (or not): told once.
     if (const Updater::Status s_Update = m_Updater.Get(); s_Update.state != m_UpdateTold) {
@@ -1755,14 +1743,15 @@ void HitmanCoop::OnFrameUpdate(const SGameUpdateEvent& p_UpdateEvent) {
         m_Test.Trace(s_Line);
 
         if (s_Update.state == Updater::State::Staged)
-            m_World.Notify("HITMAN Co-op " + s_Update.version + " is downloaded. It starts by itself the next time you start the game.");
+            m_World.Notify("HM Co-op " + s_Update.version + " is downloaded. " + (SteamLink::Available() ? "HITMAN restarts by itself for it, never during a mission or co-op." :
+                "It is used the next time you start the game."));
 
         // A new version that couldn't be put in place (a game folder Windows won't let it write to):
         // the player gets it by hand. Not being online, or a file not matching yet (GitHub's file
         // server catching up for a few minutes after a release), is no news: tried again next start.
         if (s_Update.state == Updater::State::Failed && !s_Update.version.empty() &&
             (s_Update.error.rfind("can't write", 0) == 0 || s_Update.error.rfind("can't replace", 0) == 0))
-            m_World.NotifyAs(SdkWorld::ToastKind::Warning, "HITMAN Co-op " + s_Update.version + " is out, but couldn't install itself (" + s_Update.error +
+            m_World.NotifyAs(SdkWorld::ToastKind::Warning, "HM Co-op " + s_Update.version + " is out, but couldn't install itself (" + s_Update.error +
                 "). Get it from the mod's GitHub page.");
     }
 
@@ -2342,6 +2331,8 @@ void HitmanCoop::RunTestChannel(double p_Now) {
         else if (s_Verb == "bodyprobe")
             m_Test.Trace(m_World.BodyProbeStart(s_Arg));
         // pausescreen: the partner's pause screen for 6 s, as it looks (no pause).
+        else if (s_Verb == "updatecheck")
+            m_UpdateCheckAt = 0.0;
         else if (s_Verb == "verifysig") {
             // Test: "verifysig <file>": is <file>.sig its signature by the update key?
             std::ifstream s_File(s_Arg, std::ios::binary), s_Sig(s_Arg + ".sig", std::ios::binary);

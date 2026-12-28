@@ -3,6 +3,7 @@
 // game at the next start (the game has its packages open while it runs), restarts the game and
 // joins again. The host's start of such a mission waits for that.
 #include "HitmanCoop.h"
+#include "CoopText.h"
 #include "SteamLink.h"
 
 #include <Windows.h>
@@ -189,6 +190,48 @@ void HitmanCoop::StartSharePack() {
 
         w->done = true;
     });
+}
+
+// Closes the game and starts it again. False if it only closes.
+bool HitmanCoop::RestartGame() {
+    const bool s_Again = StartAgainWhenClosed();
+    CloseGame();
+    return s_Again;
+}
+
+// Looks for a new version of the mod, and restarts the game into it without asking: only from the
+// menu and out of co-op, where nothing is lost.
+void HitmanCoop::UpdateSelf(double p_Now) {
+    if (!m_AutoUpdate) {
+        m_UpdateRestartAt = -1.0;
+        return;
+    }
+
+    if (p_Now >= m_UpdateCheckAt) {
+        m_UpdateCheckAt = p_Now + 1800.0;
+        // The build for another game version installed: the right one has the same version number.
+        m_Updater.Start(GameFolder(), c_ModVersion, m_UpdateUrl, {}, !m_WrongGame.empty());
+    }
+
+    const Updater::Status s_Update = m_Updater.Get();
+
+    const bool s_InMenu = m_World.CurrentScene().scene.find("/MainMenu.") != std::string::npos;
+
+    // An Epic game can't be started from here: used from its next start.
+    if (s_Update.state != Updater::State::Staged || !SteamLink::Available() || !s_InMenu || (m_Session && m_Session->Active()) || m_ShareWork) {
+        m_UpdateRestartAt = -1.0;
+        return;
+    }
+
+    if (m_UpdateRestartAt < 0.0) {
+        m_UpdateRestartAt = p_Now + 10.0;
+        m_World.Notify("HITMAN restarts in 10 seconds for HM Co-op " + s_Update.version + ".");
+    }
+    else if (p_Now >= m_UpdateRestartAt) {
+        m_UpdateRestartAt = p_Now + 60.0; // closing takes a moment
+        m_Test.Trace("update: restarting the game");
+        RestartGame();
+    }
 }
 
 void HitmanCoop::UpdateShareHost(double p_Now) {
@@ -430,13 +473,11 @@ void HitmanCoop::UpdateShare(double p_Now) {
     else if (m_ShareStage == Share_Restarting && m_ShareRestartAt > 0.0 && p_Now >= m_ShareRestartAt) {
         m_ShareRestartAt = -1.0;
 
-        if (!StartAgainWhenClosed())
-            m_World.Notify("Start HITMAN again: you are taken back to the host by itself.");
-
         if (m_Session && m_Session->Active())
             m_Session->Leave("Restarting for the new mission", p_Now);
 
-        CloseGame();
+        if (!RestartGame())
+            m_World.Notify("Start HITMAN again: you are taken back to the host by itself.");
     }
 
     if (m_Session && s_Offered && m_ShareStage != Share_Unknown)

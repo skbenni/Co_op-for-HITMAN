@@ -2077,18 +2077,18 @@ void HitmanCoop::DrawAboutTab(const coop::SessionStatus& p_Status) {
 
     Kit::Heading("Updates");
 
-    if (ImGui::Checkbox("Switch back to the original mod's releases", &m_AutoUpdate))
+    if (ImGui::Checkbox("Update by itself", &m_AutoUpdate))
         SaveSettings();
 
-    HelpMarker("This is a changed build, not the official HITMAN Co-op. Ticked, the next newer official release replaces it. "
-        "It starts the next time you start the game. Nothing else is sent anywhere.");
+    HelpMarker("Looks for a new version of HM Co-op on GitHub when the game starts and every half hour, downloads it and restarts HITMAN "
+        "without asking. Never during a mission or co-op. Nothing else is sent anywhere.");
     {
         const Updater::Status s_Update = m_Updater.Get();
         const char* s_Text = s_Update.state == Updater::State::Checking ? "Checking for a new version..." :
             s_Update.state == Updater::State::UpToDate ? "You have the latest version." :
-            s_Update.state == Updater::State::Staged ? "A new version is downloaded: it starts the next time you start the game." :
+            s_Update.state == Updater::State::Staged ? "A new version is downloaded: it is used after the restart." :
             s_Update.state == Updater::State::Failed ? "Couldn't check for a new version this time." :
-            m_AutoUpdate ? "Checks when the game starts." : "Off: this changed build stays installed.";
+            m_AutoUpdate ? "Checks when the game starts." : "Off: this version stays installed.";
         Kit::Caption("%s%s%s", s_Text, s_Update.state == Updater::State::Staged ? " Version " : "",
             s_Update.state == Updater::State::Staged ? s_Update.version.c_str() : "");
     }
